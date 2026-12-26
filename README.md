@@ -8,7 +8,9 @@ Unified Rust driver, native desktop app, and local web console for:
   **live battery % (`0x09`)**, up to 6 DPI stages (X/Y independent + colors), polling rate
   (`125–1000 Hz`), debounce (`2–12 ms`), sleep timer, LED options (`0x44`/`0x04`),
   button keymap (`0x41`/`0x01`), and factory reset (`0x06`).
-- **Gamepad** — live browser Gamepad API tester for sticks, drift, triggers, buttons, and rumble.
+- **Gamepad** — live browser Gamepad API tester: 4-slot controller strip with per-pad
+  activity ticks, labeled controller map, raw button/axis meters, stick plots,
+  circularity test, peak tracking, vibration controls, and deadzone/curve preview.
 
 Replaces the proprietary vendor apps (`E-YOOSO.exe` + `witmodSdk.dll` and `OemDrv.exe`)
 with documented Rust protocol crates and a clean Light/Dark UI.
@@ -123,6 +125,13 @@ Features:
   batch matrix writes (`/api/set-keys` / `setCells`).
 - Profile **Export JSON** (v2), **Export XML** (`eyooso-profile` compatible), and
   **Import…** (groups identical mode/values into batched matrix writes).
+- **Gamepad tester** (Web Gamepad API, no backend): 4-slot strip with live axes/buttons
+  ticks, controller selector with auto-fallback on disconnect, friendly name + raw
+  `VID:PID` badge, raw 7-segment button meters (`B0…Bn`) and center-origin axis meters,
+  120 px stick plots with trail, polar circularity trace + RMS error, peak deflection,
+  controller map (Xbox layout, PlayStation D-pad/stick swap, dimmed for non-standard
+  pads), vibration test / continuous pulse / stop, one-click copy of the raw JSON
+  snapshot, and an inner/outer deadzone + response-curve shaping preview.
 
 ## Testing & Build
 
@@ -135,12 +144,19 @@ Copy-Item -Force target\release\eyooso.exe, target\release\eyooso-web.exe, targe
 
 - `cargo test --workspace`: `eyooso-protocol` 19/19, `eyooso-profile` 4/4,
   `leobog-gm3` 3/3 (26/26 total, zero warnings).
-- `tools/page-test`: 39/39 DOM checks covering Peripheroo branding, Light/Dark theme switching,
-  Photo/Keymap/Actuation map views, all 6 keyboard tabs, 18 KB RGB + 6 side modes,
-  LEOBOG Gm3 UI (photo, 5 hotspots, 6 DPI stages, 10 LED modes), Gamepad hub,
-  auto-read snapshot, `ESC` QT `0.0` preservation, `calibrated`, `rate`/`speed`
-  sim writes, `RCTRL (5,12)` `0x0d` write, WASD batch write, XML round-trip,
-  WebHID report normalization (incl. `0x0d`), and read interference guards.
+- `tools/page-test`: `npm test` runs two offline DOM harnesses (`linkedom`):
+  - `test.mjs` — 39/39 checks covering Peripheroo branding, Light/Dark theme switching,
+    Photo/Keymap/Actuation map views, all 6 keyboard tabs, 18 KB RGB + 6 side modes,
+    LEOBOG Gm3 UI (photo, 5 hotspots, 6 DPI stages, 10 LED modes), auto-read snapshot,
+    `ESC` QT `0.0` preservation, `calibrated`, `rate`/`speed` sim writes,
+    `RCTRL (5,12)` `0x0d` write, WASD batch write, XML round-trip, WebHID report
+    normalization (incl. `0x0d`), read interference guards, and disconnect.
+  - `gamepad.test.mjs` — 54/54 checks covering the Gamepad tester with a synthetic
+    `navigator.getGamepads()` feed: 4-slot strip + mini telemetry, name/`VID:PID`
+    parsing, raw button/axis meters, stick plots, circularity bins + RMS error,
+    deadzone/curve shaping, vibration pulse/continuous/stop + missing actuator,
+    multi-pad switching + PlayStation layout swap + disconnect fallback, non-standard
+    mapping, full-disconnect cleanup, and raw JSON snapshot copy.
 
 ## Safety & Assets
 

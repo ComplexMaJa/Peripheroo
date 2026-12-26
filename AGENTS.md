@@ -142,7 +142,36 @@ protocol and solved the two-month actuation targeting bug:
   - Baseline mouse state preserved: `1000 Hz`, `2 ms` debounce, `5 min` sleep, active stage `0`
     (`800, 1200, 2400, 4800, 7200, 12000` DPI).
 
-## 8. Open optional items
+## 8. Gamepad tester (web UI, 2026-12-26)
+
+- 100% client-side in `crates/eyooso-web/static/index.html` (`#sec-gamepad`, JS block
+  "Gamepad Tester"); no backend routes or assets. Single rAF polling loop
+  (`gpLoop → gpPoll`), paused outside the Gamepad section; `setSection("gamepad")`
+  forces a repaint, `setSection(other)` stops any continuous vibration.
+- LocalStorage key `pr_gamepad` holds `{dzIn, dzOut, curve, vibStrong, vibWeak, vibMs,
+  circularity}` (validated/clamped on load; exported in profile `extras.gpState`).
+- Layout follows the hardwaretester.com/gamepad model in Peripheroo styling: 4-slot
+  strip with live mini telemetry → live tester (stick plots, circularity toggle,
+  triggers, raw B0..Bn meters, raw axes) → controller map + vibration + device info
+  in the side column; deadzone/curve card below the tester.
+- Circularity: 32 polar bins (11.25°) storing max radius while `|stick| > 0.2`;
+  `Err = RMS(1 − r)` over touched bins; wedges are 55% accent polygons; `Err —`
+  instead of NaN before any sample. Peak deflection resets via `Reset peak`
+  (also clears circularity when active).
+- Shaping: `gpShaped(x, y)` applies radial inner/outer deadzone + linear/aggressive
+  (`n^0.65`) / precision (`n^1.7`) curve; tanh not used. Raw plots/readouts stay raw;
+  only "Processed output" and the deadzone ring use `gpState`.
+- Controller map lives in `#gpArt` (420×364 viewBox): `.art-base` outlines +
+  `.art-live-shape[data-gp-fill]` overlays driven by `fill-opacity`; left stick knob
+  group translates ±13 px; PlayStation ids (`/playstation|dualsense|dualshock/` or
+  `/054c/`) swap D-pad (`translate(-54 -72)`) and left-stick/ring positions.
+- Vibration: `dual-rumble` via `gp.vibrationActuator.playEffect`; Play test uses
+  `vibMs` / `vibStrong` / `vibWeak`; Continuous pulses 1 s every 0.9 s; Stop, window
+  blur, pad disconnect and leaving the section all call `reset()` and clear timers.
+- Tests: `tools/page-test/gamepad.test.mjs` (54 checks) + `test.mjs` (39 checks) run by
+  `npm test`.
+
+## 9. Open optional items
 
 - Manual live browser-direct WebHID chooser test (disconnect Server mode first).
 - Calibration start/stop UI wrapping `18 07` if ever desired.

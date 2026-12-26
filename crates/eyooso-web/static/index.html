@@ -689,7 +689,7 @@
   .list-row .meta b { display: block; font-size: 13px; }
   .list-row .meta small { display: block; font-size: 11.5px; color: var(--dim); }
 
-  /* Mouse photo & Gamepad visualizers */
+  /* Mouse photo & Controller map */
   .mouse-stage {
     display: grid; place-items: center; padding: 20px; border-radius: 13px;
     background: var(--well); border: 1px solid var(--line); min-height: 360px;
@@ -711,37 +711,171 @@
   .mouse-svg .mbtn:hover { fill: var(--accent-soft); }
   .mouse-svg .mbtn.active { fill: var(--accent); stroke: var(--accent-hi); }
 
-  .sticks-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; align-items: center; }
-  @media (max-width: 780px) { .sticks-row { grid-template-columns: 1fr; } }
-  .stick-box { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  .stick-ring {
-    width: 170px; height: 170px; border-radius: 50%; background: var(--well);
-    border: 1.5px solid var(--line-hi); position: relative;
+  /* ---- Gamepad tester (instrument-panel layout inspired by HardwareTester) ---- */
+  #sec-gamepad { --gp-axis: #4b84a1; --gp-axis-soft: rgba(75, 132, 161, .16); }
+  [data-theme="dark"] #sec-gamepad { --gp-axis: #7db6cf; --gp-axis-soft: rgba(125, 182, 207, .16); }
+  .gp-live-pill { pointer-events: none; }
+  .gp-banner-thumb { width: 84px; height: 64px; padding: 5px 6px; }
+  .gp-banner-thumb svg { width: 100%; height: 100%; display: block; }
+  #sec-gamepad .device-meta { flex: 1 1 250px; }
+  #sec-gamepad .device-meta h2 { overflow-wrap: anywhere; }
+
+  /* 4-slot controller strip with live mini-telemetry (axes + buttons) */
+  .gp-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 860px) { .gp-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .gp-slot {
+    display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 78px;
+    padding: 11px 13px 10px; text-align: left; color: var(--fg);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 13px;
+    box-shadow: 0 1px 2px rgba(24, 28, 22, .03); cursor: pointer;
+    transition: background .14s, border-color .14s, box-shadow .14s;
   }
-  .stick-deadzone {
-    position: absolute; left: 50%; top: 50%; border-radius: 50%;
-    transform: translate(-50%, -50%); border: 1px dashed var(--accent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    pointer-events: none;
+  .gp-slot:not(.empty):not(.active):hover { background: var(--surface-2); border-color: var(--line-hi); }
+  .gp-slot.active { background: var(--surface-2); border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); cursor: default; }
+  .gp-slot.empty { background: color-mix(in srgb, var(--well) 55%, transparent); border-style: dashed; box-shadow: none; cursor: default; }
+  .gp-slot-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .gp-slot-idx {
+    display: inline-grid; place-items: center; flex-shrink: 0; min-width: 20px; height: 20px; padding: 0 5px;
+    border-radius: 6px; background: var(--accent); color: var(--accent-ink); font: 700 11px/1 var(--font-num);
   }
-  .stick-cross-x, .stick-cross-y { position: absolute; background: var(--line); pointer-events: none; }
-  .stick-cross-x { left: 0; right: 0; top: 50%; height: 1px; }
-  .stick-cross-y { top: 0; bottom: 0; left: 50%; width: 1px; }
-  .stick-dot {
-    position: absolute; width: 18px; height: 18px; border-radius: 50%;
-    background: var(--accent); border: 2.5px solid var(--surface-2);
-    left: 50%; top: 50%; transform: translate(-50%, -50%);
-    box-shadow: 0 2px 6px rgba(0,0,0,.22); pointer-events: none;
+  .gp-slot.empty .gp-slot-idx { background: var(--well); color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); }
+  .gp-slot-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .gp-slot.empty .gp-slot-name { font-weight: 500; color: var(--faint); }
+  .gp-slot-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; flex-shrink: 0; background: var(--ok); }
+  .gp-slot.empty .gp-slot-dot { display: none; }
+  .gp-ticks { display: flex; flex-wrap: wrap; gap: 3px; max-height: 34px; overflow: hidden; }
+  .gp-ticks:empty { display: none; }
+  .gp-ticks span { width: 5px; height: 5px; border-radius: 1.5px; background: var(--line-hi); opacity: .35; }
+  .gp-ticks.axes span.on { background: var(--gp-axis); }
+  .gp-ticks:not(.axes) span.on { background: var(--accent); }
+
+  .gp-main-col, .gp-side-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+  /* Stick modules: axis readouts + 120px vector/circularity pad */
+  .gp-sticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 640px) { .gp-sticks { grid-template-columns: 1fr; } }
+  .gp-stick { background: var(--surface-2); border: 1px solid var(--line); border-radius: 13px; padding: 12px 13px 10px; min-width: 0; }
+  .gp-stick-head { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+  .gp-stick-head b { font: 700 13px/1 var(--font-display); }
+  .gp-stick-head .spacer, .gp-stick-meta .spacer, .gp-stick-foot .spacer, .gp-trigger-top .spacer { margin-left: auto; }
+  .gp-tag {
+    display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 6px;
+    background: var(--well); border: 1px solid var(--line); color: var(--dim);
+    font: 600 10px/1.2 var(--font-num); white-space: nowrap;
+    transition: background .08s, color .08s, border-color .08s;
   }
-  .trigger-bar { width: 100%; height: 12px; border-radius: 99px; background: var(--well); border: 1px solid var(--line); overflow: hidden; }
-  .trigger-bar i { display: block; height: 100%; width: 0%; background: var(--accent); transition: width .04s linear; }
-  .gp-btn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 7px; }
-  .gp-btn {
-    padding: 8px 6px; border-radius: 9px; text-align: center; font: 600 12px/1.2 var(--font-num);
-    background: var(--surface-2); border: 1px solid var(--line); color: var(--dim);
-    transition: background .06s, color .06s, transform .06s;
+  .gp-tag.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .gp-mag { font: 700 14px/1 var(--font-num); font-variant-numeric: tabular-nums; color: var(--fg); }
+  .gp-stick-body { display: flex; align-items: center; gap: 8px; }
+  .gp-axis-list { display: flex; flex-direction: column; gap: 7px; flex: 1 1 0; min-width: 0; }
+  .gp-read small { display: block; font: 600 9.5px/1.2 var(--font-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+  .gp-read b { display: block; margin-top: 1px; font: 600 12px/1.25 var(--font-num); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-read .gp-out { color: var(--accent-text); white-space: normal; overflow: visible; text-overflow: clip; }
+  .gp-plot { width: 122px; height: 122px; flex: 0 0 122px; overflow: hidden; }
+  .gp-plot-ring { fill: var(--well); stroke: var(--line-hi); stroke-width: 1.25; }
+  .gp-plot-grid { fill: none; stroke: var(--line); stroke-width: 1; opacity: .75; }
+  .gp-circ polygon { fill: var(--accent); opacity: .55; stroke: none; }
+  .gp-trail { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; opacity: .55; }
+  .gp-dz { fill: none; stroke: var(--accent); stroke-width: 1.1; stroke-dasharray: 2.5 2.5; opacity: .8; }
+  .gp-vec { stroke: var(--fg); stroke-width: 1.4; stroke-linecap: round; opacity: .55; }
+  .gp-dot { fill: var(--accent); stroke: var(--surface-2); stroke-width: 1.6; }
+  .gp-dot.over { fill: var(--err); }
+  .gp-stick-meta {
+    display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px;
+    border-top: 1px solid var(--line); font-size: 10.5px; color: var(--dim); white-space: nowrap;
   }
-  .gp-btn.pressed { background: var(--accent); border-color: var(--accent-hi); color: var(--accent-ink); transform: scale(.96); }
+  .gp-stick-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 12px; }
+  .gp-stick-foot .hint { margin: 0; }
+  .gp-stick-foot #gpPeakOut { color: var(--dim); }
+
+  .gp-sub-h { display: flex; align-items: baseline; gap: 7px; margin: 16px 0 8px; font: 700 12.5px/1.1 var(--font-display); color: var(--fg); }
+  .gp-sub-h span { font: 400 11.5px/1 var(--font-ui); color: var(--faint); }
+
+  /* Triggers */
+  .gp-triggers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 560px) { .gp-triggers { grid-template-columns: 1fr; } }
+  .gp-trigger { background: var(--surface-2); border: 1px solid var(--line); border-radius: 11px; padding: 9px 11px 11px; }
+  .gp-trigger-top { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
+  .gp-trigger-top b { font: 700 12.5px/1 var(--font-display); }
+  .gp-trigger-top .gp-mag { font-size: 13px; }
+  .trigger-bar { position: relative; width: 100%; height: 10px; border-radius: 99px; background: var(--well); border: 1px solid var(--line); overflow: hidden; }
+  .trigger-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), var(--accent)); transition: width .04s linear; }
+
+  /* Raw button strip: bottom-up bar + B-index + numeric value */
+  .gp-button-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
+  .gp-bbtn, .gp-ax {
+    display: flex; align-items: center; gap: 7px; min-width: 0;
+    padding: 7px 8px 7px 7px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line);
+    transition: border-color .06s, background .06s;
+  }
+  .gp-bbtn { overflow: hidden; }
+  .gp-bbtn.active { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-2)); }
+  .gp-bbtn-bar { position: relative; flex: 0 0 5px; width: 5px; height: 30px; border-radius: 99px; background: var(--well); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+  .gp-bbtn-bar i { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: var(--accent); border-radius: 99px; }
+  .gp-bbtn-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .gp-bbtn-i { font: 600 10px/1 var(--font-num); color: var(--faint); }
+  .gp-bbtn.active .gp-bbtn-i { color: var(--accent-text); }
+  .gp-bbtn-v { font: 600 11.5px/1 var(--font-num); font-variant-numeric: tabular-nums; color: var(--fg); }
+  .gp-bbtn:not(.active) .gp-bbtn-v { color: var(--dim); font-weight: 500; }
+  .gp-bbtn-n { display: inline-flex; align-items: center; height: 13px; }
+  .gp-digit { height: 13px; width: auto; display: block; overflow: visible; }
+  .gp-digit .off path { fill: none; stroke: var(--line-hi); stroke-width: 4.6; stroke-linecap: round; opacity: .7; }
+  .gp-digit .on path { fill: none; stroke: var(--faint); stroke-width: 4.6; stroke-linecap: round; }
+  .gp-bbtn.active .gp-digit .on path { stroke: var(--accent-hi); }
+
+  /* Raw axes strip: center-origin bar + 5-decimal value */
+  .gp-axes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .gp-ax-l { font: 600 10px/1 var(--font-num); color: var(--faint); width: 38px; flex-shrink: 0; white-space: nowrap; }
+  .gp-ax.active .gp-ax-l { color: var(--gp-axis); }
+  .gp-ax-bar { position: relative; flex: 1 1 0; min-width: 26px; height: 5px; border-radius: 99px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+  .gp-ax-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line-hi); }
+  .gp-ax-bar i { position: absolute; top: 0; bottom: 0; left: 50%; width: 0%; background: var(--gp-axis); border-radius: 99px; }
+  .gp-ax-v { flex: 0 0 50px; text-align: right; font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums; color: var(--fg); }
+
+  /* Deadzone & curve */
+  .gp-dz-grid { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 18px; align-items: center; }
+  @media (max-width: 700px) { .gp-dz-grid { grid-template-columns: 1fr; } }
+  .gp-curve-svg { display: block; width: 100%; height: auto; background: var(--well); border-radius: 10px; border: 1px solid var(--line); }
+
+  /* Live controller illustration */
+  .gp-art-wrap { background: var(--well); border: 1px solid var(--line); border-radius: 13px; padding: 10px 8px 6px; transition: opacity .2s ease; }
+  .gp-art-wrap.idle .gp-art { opacity: .5; }
+  .gp-art-wrap.unmapped { opacity: .55; }
+  .gp-art {
+    display: block; width: 100%; max-width: 420px; height: auto; overflow: visible; margin: 0 auto;
+    --art-line: color-mix(in srgb, var(--accent) 58%, var(--line-hi));
+    --art-fill: var(--surface-2);
+    --art-knob: color-mix(in srgb, var(--surface-2) 72%, var(--accent-soft));
+  }
+  [data-theme="dark"] .gp-art {
+    --art-line: color-mix(in srgb, var(--accent) 70%, var(--line-hi));
+    --art-fill: color-mix(in srgb, var(--surface-2) 84%, var(--well));
+    --art-knob: color-mix(in srgb, var(--surface-2) 70%, var(--well));
+  }
+  .gp-art .art-body, .gp-art .art-base { fill: var(--art-fill); stroke: var(--art-line); stroke-width: 3; stroke-linejoin: round; }
+  .gp-art .art-ring { fill: none; stroke: var(--art-line); stroke-width: 3; }
+  .gp-art .art-seam { stroke: var(--art-line); stroke-width: 3; stroke-linecap: round; opacity: .28; }
+  .gp-art .art-knob { fill: var(--art-knob); stroke: var(--art-line); stroke-width: 3; }
+  .gp-art .art-live-shape { fill: var(--accent); fill-opacity: 0; stroke: none; pointer-events: none; }
+
+  /* Vibration + device info */
+  .gp-vib-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+  .gp-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .gp-info > div { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
+  .gp-info > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .gp-info small { display: block; font: 600 9.5px/1.2 var(--font-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+  .gp-info b { display: block; margin-top: 2px; font: 600 12px/1.3 var(--font-num); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gp-info-actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+
+  @media (max-width: 560px) {
+    .gp-live-pill { display: none; }
+    .gp-plot { width: 108px; height: 108px; flex-basis: 108px; }
+    .gp-button-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+    .gp-bbtn { gap: 5px; padding: 6px 5px 6px 6px; }
+    .gp-bbtn-v { font-size: 11px; }
+    .gp-stick-meta { flex-wrap: wrap; white-space: normal; }
+    .gp-axes-grid { grid-template-columns: 1fr; }
+  }
 
   /* Stat KV grid */
   .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
@@ -1557,18 +1691,42 @@
     <!-- ==================== GAMEPAD SECTION (LIVE Web Gamepad API!) ==================== -->
     <section id="sec-gamepad" class="section hidden">
       <div class="device-banner">
-        <div class="device-thumb">
-          <svg class="ico lg" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><rect x="2" y="6" width="20" height="12" rx="5"/></svg>
+        <div class="device-thumb gp-banner-thumb" aria-hidden="true">
+          <svg viewBox="0 0 420 364" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M118 96 C154 96 180 90 210 90 C240 90 266 96 302 96 C342 96 368 113 380 145 L413 258 C423 298 415 341 385 350 C355 359 333 334 317 308 C303 287 282 284 252 284 L168 284 C138 284 117 287 103 308 C87 334 65 359 35 350 C5 341 -3 298 7 258 L40 145 C52 113 78 96 118 96 Z" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="10" stroke-linejoin="round"/>
+            <g stroke="var(--accent)" stroke-width="9" stroke-linejoin="round">
+              <rect x="104" y="12" width="32" height="38" rx="13" fill="var(--surface-2)"/>
+              <rect x="284" y="12" width="32" height="38" rx="13" fill="var(--surface-2)"/>
+              <rect x="98" y="58" width="50" height="14" rx="7" fill="var(--surface-2)"/>
+              <rect x="272" y="58" width="50" height="14" rx="7" fill="var(--surface-2)"/>
+              <circle cx="108" cy="158" r="38" fill="var(--surface-2)"/>
+              <circle cx="262" cy="230" r="38" fill="var(--surface-2)"/>
+              <circle cx="312" cy="126" r="11.5" fill="var(--surface-2)"/>
+              <circle cx="344" cy="158" r="11.5" fill="var(--surface-2)"/>
+              <circle cx="312" cy="190" r="11.5" fill="var(--surface-2)"/>
+              <circle cx="280" cy="158" r="11.5" fill="var(--surface-2)"/>
+              <rect x="150" y="192" width="24" height="24" rx="7" fill="var(--surface-2)"/>
+              <rect x="176" y="218" width="24" height="24" rx="7" fill="var(--surface-2)"/>
+              <rect x="150" y="244" width="24" height="24" rx="7" fill="var(--surface-2)"/>
+              <rect x="124" y="218" width="24" height="24" rx="7" fill="var(--surface-2)"/>
+              <circle cx="184" cy="160" r="8.5" fill="var(--surface-2)"/>
+              <circle cx="256" cy="160" r="8.5" fill="var(--surface-2)"/>
+            </g>
+            <circle cx="108" cy="158" r="21" fill="var(--accent)"/>
+            <circle cx="262" cy="230" r="21" fill="var(--accent)"/>
+            <circle cx="220" cy="160" r="11" fill="var(--accent)"/>
+          </svg>
         </div>
         <div class="device-meta">
           <div class="device-meta-top">
             <h2 id="gpName">No controller detected</h2>
             <span id="gpConnPill" class="pill"><span class="dot"></span>Waiting</span>
+            <span id="gpVendorBadge" class="dev-badge hidden"></span>
           </div>
-          <span class="sub" id="gpSub">Connect any Xbox, PlayStation, Switch, or generic gamepad and press a button to test live.</span>
+          <span class="sub" id="gpSub">Connect any Xbox, PlayStation, Switch, or generic gamepad and press a button to wake it up.</span>
         </div>
         <div class="device-actions">
-          <button id="gpRumbleBtn" class="btn primary" disabled>Test rumble</button>
+          <button id="gpRumbleBtn" class="btn primary" disabled>Test vibration</button>
           <button id="gpResetDriftBtn" class="btn">Reset peak</button>
         </div>
       </div>
@@ -1576,72 +1734,251 @@
       <div class="page-head">
         <div>
           <h1>Gamepad</h1>
-          <p>Live Gamepad API tester for analog sticks, drift, triggers, buttons, and vibration.</p>
+          <p>Live Gamepad API tester: raw buttons and axes, stick circularity and drift, triggers, and vibration.</p>
         </div>
       </div>
 
+      <div class="gp-slots" id="gpSlots" role="group" aria-label="Controller slots"></div>
+
       <div class="studio-grid">
-        <div class="card">
-          <h3 class="card-title">Live Input Tester <span class="pill ok">Live Browser API</span></h3>
-          <div class="sticks-row">
-            <div class="stick-box">
-              <div class="stick-ring" id="lsRing">
-                <div class="stick-cross-x"></div><div class="stick-cross-y"></div>
-                <div class="stick-deadzone" id="lsDz"></div>
-                <div class="stick-dot" id="lsDot"></div>
-              </div>
-              <b style="font-size:12.5px">Left Stick</b>
-              <span class="mono" style="font-size:11.5px; color:var(--dim)" id="lsReadout">x=0.00  y=0.00  |0.00|</span>
+        <div class="gp-main-col">
+          <div class="card" id="gpLiveCard">
+            <h3 class="card-title">Live Input Tester <span class="pill ok gp-live-pill">Live Browser API</span><span class="spacer"></span><span class="hint" id="gpLiveHint" style="margin:0; font-weight:400">Waiting for a controller</span></h3>
+
+            <div class="gp-sticks">
+              <section class="gp-stick" aria-label="Left stick">
+                <div class="gp-stick-head">
+                  <b>Left stick</b>
+                  <span class="gp-tag" id="lsTag">B10 · L3</span>
+                  <span class="spacer"></span>
+                  <span class="hint" style="margin:0">Magnitude</span>
+                  <span class="mono gp-mag" id="lsMag">0.00</span>
+                </div>
+                <div class="gp-stick-body">
+                  <div class="gp-axis-list">
+                    <div class="gp-read"><small>Axis 0 · X</small><b class="mono" id="lsX">0.00000</b></div>
+                    <div class="gp-read"><small>Axis 1 · Y</small><b class="mono" id="lsY">0.00000</b></div>
+                    <div class="gp-read"><small>Processed output</small><b class="mono gp-out" id="lsOut">x 0.00 · y 0.00 · |0.00|</b></div>
+                  </div>
+                  <svg class="gp-plot" viewBox="-66 -66 132 132" aria-hidden="true">
+                    <circle cx="0" cy="0" r="48" class="gp-plot-ring"/>
+                    <circle cx="0" cy="0" r="24" class="gp-plot-grid"/>
+                    <line x1="-48" y1="0" x2="48" y2="0" class="gp-plot-grid"/>
+                    <line x1="0" y1="-48" x2="0" y2="48" class="gp-plot-grid"/>
+                    <g id="lsCirc" class="gp-circ"></g>
+                    <polyline id="lsTrail" class="gp-trail" points=""/>
+                    <circle id="lsDz" class="gp-dz" cx="0" cy="0" r="3.8"/>
+                    <line id="lsVec" class="gp-vec" x1="0" y1="0" x2="0" y2="0"/>
+                    <circle id="lsDot" class="gp-dot" cx="0" cy="0" r="5"/>
+                  </svg>
+                </div>
+                <div class="gp-stick-meta">
+                  <span class="mono" id="lsReadout">x=0.00  y=0.00  |0.00|</span>
+                  <span class="spacer"></span>
+                  <span class="mono" id="lsCircErr">Err —</span>
+                </div>
+              </section>
+
+              <section class="gp-stick" aria-label="Right stick">
+                <div class="gp-stick-head">
+                  <b>Right stick</b>
+                  <span class="gp-tag" id="rsTag">B11 · R3</span>
+                  <span class="spacer"></span>
+                  <span class="hint" style="margin:0">Magnitude</span>
+                  <span class="mono gp-mag" id="rsMag">0.00</span>
+                </div>
+                <div class="gp-stick-body">
+                  <div class="gp-axis-list">
+                    <div class="gp-read"><small>Axis 2 · X</small><b class="mono" id="rsX">0.00000</b></div>
+                    <div class="gp-read"><small>Axis 3 · Y</small><b class="mono" id="rsY">0.00000</b></div>
+                    <div class="gp-read"><small>Processed output</small><b class="mono gp-out" id="rsOut">x 0.00 · y 0.00 · |0.00|</b></div>
+                  </div>
+                  <svg class="gp-plot" viewBox="-66 -66 132 132" aria-hidden="true">
+                    <circle cx="0" cy="0" r="48" class="gp-plot-ring"/>
+                    <circle cx="0" cy="0" r="24" class="gp-plot-grid"/>
+                    <line x1="-48" y1="0" x2="48" y2="0" class="gp-plot-grid"/>
+                    <line x1="0" y1="-48" x2="0" y2="48" class="gp-plot-grid"/>
+                    <g id="rsCirc" class="gp-circ"></g>
+                    <polyline id="rsTrail" class="gp-trail" points=""/>
+                    <circle id="rsDz" class="gp-dz" cx="0" cy="0" r="3.8"/>
+                    <line id="rsVec" class="gp-vec" x1="0" y1="0" x2="0" y2="0"/>
+                    <circle id="rsDot" class="gp-dot" cx="0" cy="0" r="5"/>
+                  </svg>
+                </div>
+                <div class="gp-stick-meta">
+                  <span class="mono" id="rsReadout">x=0.00  y=0.00  |0.00|</span>
+                  <span class="spacer"></span>
+                  <span class="mono" id="rsCircErr">Err —</span>
+                </div>
+              </section>
             </div>
-            <div style="display:flex; flex-direction:column; gap:14px; min-width:120px">
-              <div>
-                <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:4px"><span>LT / L2</span><span class="mono" id="ltVal">0.00</span></div>
+
+            <div class="gp-stick-foot">
+              <button id="gpCircBtn" class="btn sm" type="button" aria-pressed="false">Test circularity</button>
+              <span class="hint" id="gpCircHint">Turn the map on, then spin both sticks slowly around the rim to check roundness.</span>
+              <span class="spacer"></span>
+              <span class="hint mono" id="gpPeakOut">Peak deflection: L 0.00 · R 0.00</span>
+            </div>
+
+            <h4 class="gp-sub-h">Triggers <span>analog buttons B6 / B7</span></h4>
+            <div class="gp-triggers">
+              <div class="gp-trigger">
+                <div class="gp-trigger-top"><b>LT</b><span class="gp-tag">B6 · L2</span><span class="spacer"></span><span class="mono gp-mag" id="ltVal">0.00</span></div>
                 <div class="trigger-bar"><i id="ltBar"></i></div>
               </div>
-              <div>
-                <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:4px"><span>RT / R2</span><span class="mono" id="rtVal">0.00</span></div>
+              <div class="gp-trigger">
+                <div class="gp-trigger-top"><b>RT</b><span class="gp-tag">B7 · R2</span><span class="spacer"></span><span class="mono gp-mag" id="rtVal">0.00</span></div>
                 <div class="trigger-bar"><i id="rtBar"></i></div>
               </div>
             </div>
-            <div class="stick-box">
-              <div class="stick-ring" id="rsRing">
-                <div class="stick-cross-x"></div><div class="stick-cross-y"></div>
-                <div class="stick-deadzone" id="rsDz"></div>
-                <div class="stick-dot" id="rsDot"></div>
+
+            <h4 class="gp-sub-h" id="gpButtonsHead">Buttons <span>raw values per button index</span></h4>
+            <div class="gp-button-grid" id="gpButtons" aria-label="Raw button values"></div>
+
+            <h4 class="gp-sub-h" id="gpAxesHead">Axes <span>normalized −1.00 … 1.00</span></h4>
+            <div class="gp-axes-grid" id="gpRawAxes" aria-label="Raw axis values"></div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Deadzone &amp; Curve <span class="pill local">Shapes processed output</span></h3>
+            <div class="gp-dz-grid">
+              <div>
+                <div class="slider-block" style="margin-top:0">
+                  <div class="slider-head"><label for="gpDzIn">Inner deadzone</label><span class="mono" id="gpDzInVal">8%</span></div>
+                  <input id="gpDzIn" type="range" min="0" max="40" step="1" value="8">
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpDzOut">Outer deadzone</label><span class="mono" id="gpDzOutVal">100%</span></div>
+                  <input id="gpDzOut" type="range" min="60" max="100" step="1" value="100">
+                </div>
+                <div class="slider-block" style="margin-bottom:0">
+                  <div class="slider-head"><label for="gpCurve">Response curve</label>
+                    <select id="gpCurve">
+                      <option value="linear">Linear</option>
+                      <option value="aggressive">Aggressive</option>
+                      <option value="precision">Precision</option>
+                    </select>
+                  </div>
+                </div>
               </div>
-              <b style="font-size:12.5px">Right Stick</b>
-              <span class="mono" style="font-size:11.5px; color:var(--dim)" id="rsReadout">x=0.00  y=0.00  |0.00|</span>
+              <div>
+                <svg id="gpCurveSvg" class="gp-curve-svg" viewBox="0 0 180 120" aria-label="Response curve preview">
+                  <path d="M16 104 L164 104 M16 104 L16 16" stroke="var(--line-hi)" stroke-width="1"/>
+                  <path d="M16 104 L164 16" stroke="var(--faint)" stroke-dasharray="4 4" stroke-width="1" fill="none"/>
+                  <line id="gpCurveDzMark" x1="20" y1="16" x2="20" y2="104" stroke="var(--line-hi)" stroke-width="1" stroke-dasharray="3 3"/>
+                  <path id="gpCurvePath" d="M16 104 L164 16" stroke="var(--accent)" stroke-width="2.5" fill="none"/>
+                </svg>
+                <p class="hint">Radial deadzone and curve shape the processed output. Raw axes, plots and circularity stay untouched.</p>
+              </div>
             </div>
           </div>
-          <h4 style="margin:18px 0 8px; font:600 12.5px/1 var(--font-display); color:var(--dim)">Buttons</h4>
-          <div class="gp-btn-grid" id="gpButtons"></div>
         </div>
 
-        <aside class="card">
-          <h3 class="card-title">Deadzone &amp; Curve</h3>
-          <div class="slider-block">
-            <div class="slider-head"><label for="gpDzIn">Inner deadzone</label><span class="mono" id="gpDzInVal">8%</span></div>
-            <input id="gpDzIn" type="range" min="0" max="40" step="1" value="8">
+        <aside class="gp-side-col">
+          <div class="card gp-art-card">
+            <h3 class="card-title">Controller <span class="spacer"></span><span class="pill local" id="gpMappingPill">No controller</span></h3>
+            <div class="gp-art-wrap idle" id="gpArtWrap">
+              <svg class="gp-art" id="gpArt" viewBox="0 0 420 364" role="img" aria-label="Live controller input map">
+                <g class="art-base">
+                  <path class="art-body" d="M118 96 C154 96 180 90 210 90 C240 90 266 96 302 96 C342 96 368 113 380 145 L413 258 C423 298 415 341 385 350 C355 359 333 334 317 308 C303 287 282 284 252 284 L168 284 C138 284 117 287 103 308 C87 334 65 359 35 350 C5 341 -3 298 7 258 L40 145 C52 113 78 96 118 96 Z"/>
+                  <line class="art-seam" x1="34" y1="204" x2="112" y2="286"/>
+                  <line class="art-seam" x1="386" y1="204" x2="308" y2="286"/>
+                  <rect class="art-base" x="104" y="12" width="32" height="38" rx="13"/>
+                  <rect class="art-base" x="284" y="12" width="32" height="38" rx="13"/>
+                  <rect class="art-base" x="98" y="58" width="50" height="14" rx="7"/>
+                  <rect class="art-base" x="272" y="58" width="50" height="14" rx="7"/>
+                  <circle class="art-base" cx="312" cy="126" r="11.5"/>
+                  <circle class="art-base" cx="344" cy="158" r="11.5"/>
+                  <circle class="art-base" cx="312" cy="190" r="11.5"/>
+                  <circle class="art-base" cx="280" cy="158" r="11.5"/>
+                  <g id="gpArtDpadBase" class="art-base" transform="translate(0 0)">
+                    <rect class="art-base" x="150" y="192" width="24" height="24" rx="7"/>
+                    <rect class="art-base" x="176" y="218" width="24" height="24" rx="7"/>
+                    <rect class="art-base" x="150" y="244" width="24" height="24" rx="7"/>
+                    <rect class="art-base" x="124" y="218" width="24" height="24" rx="7"/>
+                  </g>
+                  <circle class="art-base" cx="184" cy="160" r="8.5"/>
+                  <circle class="art-base" cx="256" cy="160" r="8.5"/>
+                  <circle class="art-base" cx="220" cy="160" r="11"/>
+                  <circle id="gpArtLsRing" class="art-ring" cx="108" cy="158" r="38"/>
+                  <circle class="art-ring" cx="262" cy="230" r="38"/>
+                </g>
+                <g class="art-live">
+                  <rect class="art-live-shape" data-gp-fill="b6" x="106" y="14" width="28" height="34" rx="11"/>
+                  <rect class="art-live-shape" data-gp-fill="b7" x="286" y="14" width="28" height="34" rx="11"/>
+                  <rect class="art-live-shape" data-gp-fill="b4" x="100" y="60" width="46" height="10" rx="5"/>
+                  <rect class="art-live-shape" data-gp-fill="b5" x="274" y="60" width="46" height="10" rx="5"/>
+                  <circle class="art-live-shape" data-gp-fill="b3" cx="312" cy="126" r="9.5"/>
+                  <circle class="art-live-shape" data-gp-fill="b1" cx="344" cy="158" r="9.5"/>
+                  <circle class="art-live-shape" data-gp-fill="b0" cx="312" cy="190" r="9.5"/>
+                  <circle class="art-live-shape" data-gp-fill="b2" cx="280" cy="158" r="9.5"/>
+                  <g id="gpArtDpad" transform="translate(0 0)">
+                    <rect class="art-live-shape" data-gp-fill="b12" x="152" y="194" width="20" height="20" rx="5"/>
+                    <rect class="art-live-shape" data-gp-fill="b15" x="178" y="220" width="20" height="20" rx="5"/>
+                    <rect class="art-live-shape" data-gp-fill="b13" x="152" y="246" width="20" height="20" rx="5"/>
+                    <rect class="art-live-shape" data-gp-fill="b14" x="126" y="220" width="20" height="20" rx="5"/>
+                  </g>
+                  <circle class="art-live-shape" data-gp-fill="b8" cx="184" cy="160" r="6.5"/>
+                  <circle class="art-live-shape" data-gp-fill="b9" cx="256" cy="160" r="6.5"/>
+                  <circle class="art-live-shape" data-gp-fill="b16" cx="220" cy="160" r="9"/>
+                  <g id="gpArtLStick" transform="translate(0 0)">
+                    <circle class="art-knob" cx="108" cy="158" r="26"/>
+                    <circle class="art-live-shape" data-gp-fill="lsl" cx="108" cy="158" r="24"/>
+                    <circle class="art-live-shape" data-gp-fill="b10" cx="108" cy="158" r="14"/>
+                  </g>
+                  <g id="gpArtRStick" transform="translate(0 0)">
+                    <circle class="art-knob" cx="262" cy="230" r="26"/>
+                    <circle class="art-live-shape" data-gp-fill="rsl" cx="262" cy="230" r="24"/>
+                    <circle class="art-live-shape" data-gp-fill="b11" cx="262" cy="230" r="14"/>
+                  </g>
+                </g>
+              </svg>
+            </div>
+            <p class="hint" id="gpArtHint">Connect a controller and press any button. Lit areas and knobs follow live input; the outer ring marks full deflection.</p>
+            <p class="hint" id="gpMapNote" style="margin-top:4px">Map uses the W3C standard gamepad layout.</p>
           </div>
-          <div class="slider-block">
-            <div class="slider-head"><label for="gpDzOut">Outer deadzone</label><span class="mono" id="gpDzOutVal">100%</span></div>
-            <input id="gpDzOut" type="range" min="60" max="100" step="1" value="100">
-          </div>
-          <div class="slider-block">
-            <div class="slider-head"><label for="gpCurve">Response curve</label>
-              <select id="gpCurve">
-                <option value="linear">Linear</option>
-                <option value="aggressive">Aggressive</option>
-                <option value="precision">Precision</option>
+
+          <div class="card">
+            <h3 class="card-title">Vibration <span class="spacer"></span><span class="pill local" id="gpVibPill">No controller</span></h3>
+            <div class="slider-block" style="margin-top:0">
+              <div class="slider-head"><label for="gpVibStrong">Strong motor (low frequency)</label><span class="mono" id="gpVibStrongVal">100%</span></div>
+              <input id="gpVibStrong" type="range" min="0" max="100" step="5" value="100">
+            </div>
+            <div class="slider-block">
+              <div class="slider-head"><label for="gpVibWeak">Weak motor (high frequency)</label><span class="mono" id="gpVibWeakVal">70%</span></div>
+              <input id="gpVibWeak" type="range" min="0" max="100" step="5" value="70">
+            </div>
+            <div class="slider-block">
+              <div class="slider-head"><label for="gpVibMs">Test duration</label></div>
+              <select id="gpVibMs" style="width:100%">
+                <option value="200">0.2 s</option>
+                <option value="500">0.5 s</option>
+                <option value="1000" selected>1 s</option>
+                <option value="2000">2 s</option>
+                <option value="5000">5 s</option>
               </select>
             </div>
+            <div class="gp-vib-actions">
+              <button id="gpVibTestBtn" class="btn soft sm" type="button" disabled>Play test</button>
+              <button id="gpVibLoopBtn" class="btn sm" type="button" aria-pressed="false" disabled>Continuous</button>
+              <button id="gpVibStopBtn" class="btn sm ghost" type="button" disabled>Stop</button>
+            </div>
+            <p class="hint" id="gpVibHint">Uses the Gamepad vibrationActuator (dual-rumble). Continuous re-triggers a 1 s pulse every 0.9 s; it stops on disconnect or when you leave this section. Not available in Safari.</p>
           </div>
-          <svg id="gpCurveSvg" viewBox="0 0 180 120" style="width:100%; background:var(--well); border-radius:10px; border:1px solid var(--line); margin-top:6px">
-            <path d="M16 104 L164 104 M16 104 L16 16" stroke="var(--line-hi)" stroke-width="1"/>
-            <path d="M16 104 L164 16" stroke="var(--faint)" stroke-dasharray="4 4" stroke-width="1" fill="none"/>
-            <path id="gpCurvePath" d="M16 104 L164 16" stroke="var(--accent)" stroke-width="2.5" fill="none"/>
-          </svg>
-          <p class="hint" id="gpPeakOut" style="margin-top:10px">Peak deflection: L 0.00 · R 0.00</p>
+
+          <div class="card">
+            <h3 class="card-title">Device info</h3>
+            <div class="gp-info">
+              <div><small>Index</small><b class="mono" id="gpInfoIndex">—</b></div>
+              <div><small>Connected</small><b class="mono" id="gpInfoConnected">—</b></div>
+              <div><small>Mapping</small><b class="mono" id="gpInfoMapping">—</b></div>
+              <div><small>Timestamp</small><b class="mono" id="gpInfoStamp">—</b></div>
+              <div><small>Vibration</small><b class="mono" id="gpInfoVib">—</b></div>
+            </div>
+            <div class="gp-info-actions">
+              <button id="gpCopyJson" class="btn sm ghost" type="button">Copy raw snapshot (JSON)</button>
+            </div>
+          </div>
         </aside>
       </div>
     </section>
@@ -1713,7 +2050,7 @@
           <div class="list-stack">
             <div class="list-row"><div class="meta"><b>Actuation &amp; Rapid Trigger (61 keys)</b><small>6×22 matrix read/write, modes 0x00/0x01/0x0c/0x0d, batch writes, read-back verify</small></div><span class="pill ok">Live</span></div>
             <div class="list-row"><div class="meta"><b>Polling Rate, Scan Speed &amp; Calibration</b><small>18 09 / 18 0a queries &amp; writes, 18 08 bitmap query, 18 03 reset</small></div><span class="pill ok">Live</span></div>
-            <div class="list-row"><div class="meta"><b>Gamepad Tester &amp; Rumble</b><small>Browser Gamepad API — live sticks, triggers, buttons, vibration</small></div><span class="pill ok">Live</span></div>
+            <div class="list-row"><div class="meta"><b>Gamepad Tester &amp; Rumble</b><small>Browser Gamepad API — slots, raw meters, circularity trace, controller map, vibration</small></div><span class="pill ok">Live</span></div>
             <div class="list-row"><div class="meta"><b>Lighting, Key Config, Senior Keys, Macros</b><small>Full E-YOOSO feature suite with live RGB preview &amp; local persistence</small></div><span class="pill local">Local preset</span></div>
             <div class="list-row"><div class="meta"><b>Mouse Hub</b><small>DPI, polling, LOD, buttons, lighting &amp; WebHID device probe</small></div><span class="pill local">Profile studio</span></div>
           </div>
@@ -2303,6 +2640,8 @@ function applyTheme(pref) {
 
 function setSection(name) {
   state.section = name;
+  if (name === "gamepad" && typeof gpPoll === "function") { gpPaintedKey = ""; gpFrame = null; gpPoll(); }
+  else if (gpVib.mode !== "idle") gpStopVibration(true);
   document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.nav === name));
   document.querySelectorAll("main > .section").forEach(s => s.classList.toggle("hidden", s.id !== `sec-${name}`));
   if (name === "profiles") renderProfileLibrary();
@@ -3741,11 +4080,64 @@ function initMouseHub() {
 }
 
 // ---------------------------------------------------------------------------
-// Gamepad Hub (LIVE Browser Gamepad API + Drift/Curve/Rumble)
+// Gamepad Tester (LIVE Browser Gamepad API — raw readouts, stick plots,
+// circularity trace, controller map, vibration, deadzone & curve shaping)
 // ---------------------------------------------------------------------------
 const GP_LABELS = ["A / Cross", "B / Circle", "X / Square", "Y / Tri", "LB / L1", "RB / R1", "LT / L2", "RT / R2", "Back / Share", "Start / Opt", "L3", "R3", "D-Up", "D-Down", "D-Left", "D-Right", "Home"];
-let gpState = loadLS("pr_gamepad", { dzIn: 8, dzOut: 100, curve: "linear" });
-let gpPeakL = 0, gpPeakR = 0, gpActiveIndex = null;
+const GP_DEFAULTS = { dzIn: 8, dzOut: 100, curve: "linear", vibStrong: 100, vibWeak: 70, vibMs: 1000, circularity: false };
+const gpNum = (v, lo, hi, dflt) => Number.isFinite(+v) ? clamp(Math.round(+v), lo, hi) : dflt;
+let gpState = Object.assign({}, GP_DEFAULTS, loadLS("pr_gamepad", {}));
+if (!["linear", "aggressive", "precision"].includes(gpState.curve)) gpState.curve = "linear";
+gpState.dzIn = gpNum(gpState.dzIn, 0, 40, 8);
+gpState.dzOut = gpNum(gpState.dzOut, 60, 100, 100);
+if (gpState.dzOut <= gpState.dzIn) gpState.dzOut = Math.min(100, gpState.dzIn + 10);
+gpState.vibStrong = gpNum(gpState.vibStrong, 0, 100, 100);
+gpState.vibWeak = gpNum(gpState.vibWeak, 0, 100, 70);
+if (![200, 500, 1000, 2000, 5000].includes(+gpState.vibMs)) gpState.vibMs = 1000;
+gpState.vibMs = +gpState.vibMs;
+gpState.circularity = !!gpState.circularity;
+
+const GP_BINS = 32, GP_BIN = Math.PI * 2 / GP_BINS, GP_PLOT_R = 48, GP_TRAIL_MAX = 90;
+const gpS = {
+  L: { bins: new Float32Array(GP_BINS), touched: 0, err: null, trail: [] },
+  R: { bins: new Float32Array(GP_BINS), touched: 0, err: null, trail: [] },
+};
+const gpDigitSeg = { "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgecd", "7": "abc", "8": "abcdefg", "9": "abcdfg", "+": "g", "-": "g", ".": "d" };
+const gpSegPath = { a: "M5.5 5H22.5", b: "M22.5 7V23", c: "M22.5 27V43", d: "M5.5 45H22.5", e: "M5.5 27V43", f: "M5.5 7V23", g: "M5.5 25H22.5" };
+let gpPeakL = 0, gpPeakR = 0, gpActiveIndex = null, gpSlotCount = 4, gpUiKey = "", gpPaintedKey = "", gpFrame = null;
+let gpVib = { mode: "idle", token: 0, timer: null, clearTimer: null };
+let gpArtFills = null, gpArtDpad = null, gpArtDpadBase = null, gpArtLStick = null, gpArtRStick = null;
+const gpEl = id => document.getElementById(id);
+const gpFmt = (v, dp) => (Math.abs(v) < 0.5 * Math.pow(10, -dp) ? 0 : v).toFixed(dp);
+const gpSetText = (id, text) => { const el = gpEl(id); if (el && el.textContent !== text) el.textContent = text; };
+const gpSetClass = (el, cls, on) => { if (el && el.classList.contains(cls) !== !!on) el.classList.toggle(cls, !!on); };
+const gpSetAttr = (el, name, val) => { if (el && el.getAttribute(name) !== val) el.setAttribute(name, val); };
+
+function gpSplitName(id) {
+  const m = /^([^(]+?)(?:\s*\(([^)]+)\))?\s*$/.exec(String(id || ""));
+  return m ? { big: m[1].trim() || String(id), small: (m[2] || "").trim() } : { big: String(id || "Unknown controller"), small: "" };
+}
+function gpIds(id) {
+  const m = /vendor:\s*([0-9a-f]{4})\s+product:\s*([0-9a-f]{4})/i.exec(String(id || ""))
+    || /^\s*([0-9a-f]{4})-([0-9a-f]{4})-/i.exec(String(id || ""));
+  return m ? `${m[1].toLowerCase()}:${m[2].toLowerCase()}` : "";
+}
+function gpShaped(x, y) {
+  const dz = gpState.dzIn / 100, dzo = gpState.dzOut / 100;
+  const m = Math.hypot(x, y);
+  if (m <= dz || m === 0) return { x: 0, y: 0, m: 0 };
+  const n = clamp((m - dz) / Math.max(0.01, dzo - dz), 0, 1);
+  const q = gpState.curve === "aggressive" ? Math.pow(n, 0.65) : gpState.curve === "precision" ? Math.pow(n, 1.7) : n;
+  return { x: (x / m) * q, y: (y / m) * q, m: q };
+}
+function gpDigitSvg(ch) {
+  const lit = gpDigitSeg[ch] || "g";
+  const isNum = /\d/.test(ch);
+  const off = isNum ? "abcdefg".split("").filter(s => !lit.includes(s)).map(s => `<path d="${gpSegPath[s]}"/>`).join("") : "";
+  const on = lit.split("").map(s => `<path d="${gpSegPath[s] || ""}"/>`).join("");
+  return `<svg class="gp-digit" viewBox="0 0 28 50" aria-hidden="true">${off ? `<g class="off">${off}</g>` : ""}<g class="on">${on}</g></svg>`;
+}
+function gpNumberSvg(text) { return Array.from(String(text)).map(gpDigitSvg).join(""); }
 
 function drawCurveSvg() {
   const dz = gpState.dzIn / 100, dzo = gpState.dzOut / 100;
@@ -3754,66 +4146,486 @@ function drawCurveSvg() {
     const raw = i / 24;
     let out = 0;
     if (raw > dz) {
-      const n = Math.min(1, (raw - dz) / Math.max(0.01, dzo - dz));
+      const n = clamp((raw - dz) / Math.max(0.01, dzo - dz), 0, 1);
       out = gpState.curve === "aggressive" ? Math.pow(n, 0.65) : gpState.curve === "precision" ? Math.pow(n, 1.7) : n;
     }
     pts.push(`${(16 + raw * 148).toFixed(1)} ${(104 - out * 88).toFixed(1)}`);
   }
   $("gpCurvePath").setAttribute("d", "M" + pts.join(" L"));
-  $("lsDz").style.width = $("lsDz").style.height = `${gpState.dzIn}%`;
-  $("rsDz").style.width = $("rsDz").style.height = `${gpState.dzIn}%`;
+  $("gpCurveDzMark").setAttribute("x1", (16 + dz * 148).toFixed(1));
+  $("gpCurveDzMark").setAttribute("x2", (16 + dz * 148).toFixed(1));
+  const r = Math.max(0.6, dz * GP_PLOT_R).toFixed(1);
+  $("lsDz").setAttribute("r", r); $("rsDz").setAttribute("r", r);
+  const td = $("lsTrail"); if (td) td.style.display = gpState.circularity ? "none" : "";
+  const rd = $("rsTrail"); if (rd) rd.style.display = gpState.circularity ? "none" : "";
+}
+
+function gpDrawCircularity(side) {
+  const s = gpS[side], g = gpEl(side === "L" ? "lsCirc" : "rsCirc");
+  if (!g) return;
+  let html = "";
+  for (let i = 0; i < GP_BINS; i++) {
+    const r = s.bins[i];
+    if (!r) continue;
+    const rr = clamp(r, 0, 1.38) * GP_PLOT_R, a = i * GP_BIN, a0 = a - GP_BIN / 2, a1 = a + GP_BIN / 2;
+    html += `<polygon points="0,0 ${(Math.cos(a0) * rr).toFixed(1)},${(Math.sin(a0) * rr).toFixed(1)} ${(Math.cos(a1) * rr).toFixed(1)},${(Math.sin(a1) * rr).toFixed(1)}"/>`;
+  }
+  g.innerHTML = html;
+}
+function gpCircErr(side) {
+  const s = gpS[side];
+  if (!s.touched) return null;
+  let sum = 0;
+  for (let i = 0; i < GP_BINS; i++) if (s.bins[i]) sum += Math.pow(1 - s.bins[i], 2);
+  return Math.sqrt(sum / s.touched);
+}
+function gpResetCirc(resetPeaks) {
+  ["L", "R"].forEach(side => {
+    const s = gpS[side], pre = side === "L" ? "ls" : "rs";
+    s.bins = new Float32Array(GP_BINS); s.touched = 0; s.err = null; s.trail = [];
+    if (gpEl(`${pre}Circ`)) gpEl(`${pre}Circ`).innerHTML = "";
+    if (gpEl(`${pre}Trail`)) gpEl(`${pre}Trail`).setAttribute("points", "");
+    gpSetText(`${pre}CircErr`, "Err —");
+  });
+  if (resetPeaks) { gpPeakL = 0; gpPeakR = 0; gpSetText("gpPeakOut", "Peak deflection: L 0.00 · R 0.00"); }
+}
+function gpSetCircularity(on) {
+  gpState.circularity = !!on;
+  saveLS("pr_gamepad", gpState);
+  gpSetClass($("gpLiveCard"), "circ-on", gpState.circularity);
+  $("gpCircBtn").setAttribute("aria-pressed", gpState.circularity ? "true" : "false");
+  $("gpCircBtn").textContent = gpState.circularity ? "Stop circularity test" : "Test circularity";
+  $("gpCircHint").textContent = gpState.circularity
+    ? "Spin both sticks slowly around the far rim. Each wedge is the furthest reach in an 11.25° sector; Err is the RMS shortfall from full deflection."
+    : "Turn the map on, then spin both sticks slowly around the rim to check roundness.";
+  gpResetCirc(false);
+  gpPaintedKey = "";
+  drawCurveSvg();
+}
+
+function gpExtract(gp) {
+  const axes = [], buttons = [], pressed = [];
+  const al = gp.axes ? gp.axes.length : 0, bl = gp.buttons ? gp.buttons.length : 0;
+  for (let i = 0; i < al; i++) { const a = gp.axes[i]; axes.push(typeof a === "number" && Number.isFinite(a) ? a : 0); }
+  for (let i = 0; i < bl; i++) {
+    const b = gp.buttons[i];
+    const val = typeof b === "number" ? b : (b && typeof b.value === "number" ? b.value : (b && b.pressed ? 1 : 0));
+    buttons.push(Number.isFinite(val) ? clamp(val, 0, 1) : 0);
+    pressed.push(!!(b && (typeof b === "object" ? (b.pressed || b.value > 0) : b > 0)));
+  }
+  return { axes, buttons, pressed };
+}
+
+function gpBuildSlots(list) {
+  const host = $("gpSlots"); host.innerHTML = "";
+  for (let i = 0; i < gpSlotCount; i++) {
+    const gp = list[i] || null;
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.gpSlot = String(i);
+    b.className = "gp-slot" + (gp ? "" : " empty") + (gp && i === gpActiveIndex ? " active" : "");
+    b.disabled = !gp;
+    b.title = gp ? gp.id : `Slot ${i + 1} · None detected`;
+    b.setAttribute("aria-pressed", gp && i === gpActiveIndex ? "true" : "false");
+    const top = document.createElement("span"); top.className = "gp-slot-top";
+    const idx = document.createElement("span"); idx.className = "gp-slot-idx"; idx.textContent = String(i + 1);
+    const name = document.createElement("span"); name.className = "gp-slot-name"; name.textContent = gp ? gpSplitName(gp.id).big : "None detected";
+    const dot = document.createElement("span"); dot.className = "gp-slot-dot"; dot.setAttribute("aria-hidden", "true");
+    top.append(idx, name, dot);
+    b.appendChild(top);
+    if (gp) {
+      const ticks = document.createElement("span"); ticks.className = "gp-ticks axes"; ticks.id = `gpSlotAx${i}`;
+      ticks.setAttribute("aria-hidden", "true");
+      for (let k = 0; k < (gp.axes ? gp.axes.length : 0); k++) ticks.appendChild(document.createElement("span"));
+      const btnTicks = document.createElement("span"); btnTicks.className = "gp-ticks"; btnTicks.id = `gpSlotBt${i}`;
+      btnTicks.setAttribute("aria-hidden", "true");
+      for (let k = 0; k < (gp.buttons ? gp.buttons.length : 0); k++) btnTicks.appendChild(document.createElement("span"));
+      b.append(ticks, btnTicks);
+    }
+    b.onclick = () => gpSelectSlot(i);
+    host.appendChild(b);
+  }
+}
+function gpBuildButtons(n) {
+  const host = $("gpButtons"); host.innerHTML = "";
+  for (let i = 0; i < n; i++) {
+    const cell = document.createElement("div"); cell.className = "gp-bbtn"; cell.id = `gpB${i}`;
+    cell.title = `Button ${i}${i < GP_LABELS.length ? " · " + GP_LABELS[i] : ""}`;
+    cell.innerHTML = `<span class="gp-bbtn-bar" aria-hidden="true"><i id="gpB${i}bar"></i></span>` +
+      `<span class="gp-bbtn-col"><span class="gp-bbtn-n" aria-hidden="true">${gpNumberSvg(i)}</span><span class="gp-bbtn-v" id="gpB${i}v">0.00</span></span>`;
+    host.appendChild(cell);
+  }
+}
+function gpBuildAxes(n) {
+  const host = $("gpRawAxes"); host.innerHTML = "";
+  for (let i = 0; i < n; i++) {
+    const cell = document.createElement("div"); cell.className = "gp-ax"; cell.id = `gpAxRow${i}`;
+    cell.innerHTML = `<span class="gp-ax-l">AXIS ${i}</span><span class="gp-ax-bar" aria-hidden="true"><i id="gpAx${i}bar"></i></span><span class="gp-ax-v" id="gpAx${i}v">0.00000</span>`;
+    host.appendChild(cell);
+  }
+}
+
+function gpUpdateTicks(list) {
+  for (let i = 0; i < gpSlotCount; i++) {
+    const gp = list[i]; if (!gp) continue;
+    const axHost = gpEl(`gpSlotAx${i}`), btHost = gpEl(`gpSlotBt${i}`);
+    if (axHost) for (let k = 0; k < axHost.children.length; k++) {
+      const v = Math.abs((gp.axes && gp.axes[k]) || 0);
+      const el = axHost.children[k], o = (0.2 + 0.8 * clamp(v, 0, 1)).toFixed(2);
+      if (el.__o !== o) { el.__o = o; el.style.opacity = o; }
+      gpSetClass(el, "on", v > 0.08);
+    }
+    if (btHost) for (let k = 0; k < btHost.children.length; k++) {
+      const b = gp.buttons && gp.buttons[k];
+      const v = typeof b === "number" ? b : (b ? (b.value ?? (b.pressed ? 1 : 0)) : 0);
+      const el = btHost.children[k], o = (0.2 + 0.8 * clamp(v, 0, 1)).toFixed(2);
+      if (el.__o !== o) { el.__o = o; el.style.opacity = o; }
+      gpSetClass(el, "on", v > 0.08);
+    }
+  }
+}
+
+function gpPaintLive(gp, f, list) {
+  const split = gpSplitName(gp.id), ids = gpIds(gp.id);
+  gpSetText("gpName", split.big);
+  gpSetAttr($("gpName"), "title", gp.id);
+  const badge = $("gpVendorBadge");
+  if (ids) { badge.textContent = ids; gpSetClass(badge, "hidden", false); gpSetAttr(badge, "title", gp.id); }
+  else gpSetClass(badge, "hidden", true);
+  const conn = $("gpConnPill");
+  if (conn.className !== "pill ok") { conn.className = "pill ok"; conn.innerHTML = `<span class="dot on"></span>Connected`; }
+  gpSetText("gpSub", (split.small ? split.small + " · " : "") + `Slot ${gp.index} · ${(gp.mapping || "non-standard")} mapping · ${f.buttons.length} buttons · ${f.axes.length} axes`);
+  gpSetText("gpLiveHint", `Live · slot ${gp.index + 1}${gp.mapping ? "" : " · raw mapping"}`);
+  gpSetText("gpMappingPill", gp.mapping === "standard" ? "Standard mapping" : gp.mapping ? String(gp.mapping) : "Non-standard");
+  gpSetClass($("gpArtWrap"), "idle", false);
+  gpSetText("gpArtHint", /playstation|dualsense|dualshock/i.test(gp.id) || /054c/i.test(gp.id)
+    ? "PlayStation-style layout detected: D-pad and left stick are swapped on the map. Lit areas and knobs follow live input."
+    : "Lit areas and knobs follow live input; the outer ring marks full deflection. Analog triggers fill gradually.");
+  gpSetText("gpMapNote", gp.mapping ? "Map uses the W3C standard gamepad layout." : "This pad reports no standard mapping — labels are raw Gamepad API indices.");
+  gpSetClass($("gpArtWrap"), "unmapped", !gp.mapping);
+
+  // banner + slots + lists only rebuild when the controller topology changes
+  const key = [gpSlotCount, list.map(p => p ? `${p.index}:${p.id}:${p.buttons ? p.buttons.length : 0}:${p.axes ? p.axes.length : 0}:${p.mapping || ""}` : "-").join("|"), gpActiveIndex].join("~");
+  if (key !== gpUiKey) {
+    gpUiKey = key;
+    gpBuildSlots(list);
+    gpBuildButtons(f.buttons.length);
+    gpBuildAxes(f.axes.length);
+    gpSetClass($("gpButtonsHead"), "hidden", !f.buttons.length); gpSetClass($("gpAxesHead"), "hidden", !f.axes.length);
+    gpSetClass($("gpButtons"), "hidden", !f.buttons.length); gpSetClass($("gpRawAxes"), "hidden", !f.axes.length);
+    gpResetCirc(false);
+  }
+
+  // device info
+  gpSetText("gpInfoIndex", String(gp.index));
+  gpSetText("gpInfoConnected", gp.connected === false ? "No" : "Yes");
+  gpSetText("gpInfoMapping", gp.mapping || "n/a");
+  gpSetText("gpInfoStamp", typeof gp.timestamp === "number" ? `${gp.timestamp.toFixed(2)} ms` : "—");
+  gpSetText("gpInfoVib", gp.vibrationActuator ? "Yes" : "n/a");
+
+  // sticks: raw plots + readouts
+  const [lx, ly, rx, ry] = [f.axes[0] || 0, f.axes[1] || 0, f.axes[2] || 0, f.axes[3] || 0];
+  gpPaintStick("L", lx, ly); gpPaintStick("R", rx, ry);
+  gpSetText("lsX", gpFmt(lx, 5)); gpSetText("lsY", gpFmt(ly, 5));
+  gpSetText("rsX", gpFmt(rx, 5)); gpSetText("rsY", gpFmt(ry, 5));
+  const lm = Math.hypot(lx, ly), rm = Math.hypot(rx, ry);
+  gpSetText("lsMag", gpFmt(lm, 2)); gpSetText("rsMag", gpFmt(rm, 2));
+  const lo = gpShaped(lx, ly), ro = gpShaped(rx, ry);
+  gpSetText("lsOut", `x ${gpFmt(lo.x, 2)} · y ${gpFmt(lo.y, 2)} · |${gpFmt(lo.m, 2)}|`);
+  gpSetText("rsOut", `x ${gpFmt(ro.x, 2)} · y ${gpFmt(ro.y, 2)} · |${gpFmt(ro.m, 2)}|`);
+  gpSetText("lsReadout", `x=${gpFmt(lx, 2)}  y=${gpFmt(ly, 2)}  |${gpFmt(lm, 2)}|`);
+  gpSetText("rsReadout", `x=${gpFmt(rx, 2)}  y=${gpFmt(ry, 2)}  |${gpFmt(rm, 2)}|`);
+  gpPeakL = Math.max(gpPeakL, lm); gpPeakR = Math.max(gpPeakR, rm);
+  gpSetText("gpPeakOut", `Peak deflection: L ${gpPeakL.toFixed(2)} · R ${gpPeakR.toFixed(2)}`);
+
+  // triggers (standard positions B6 / B7)
+  const lt = f.buttons[6] || 0, rt = f.buttons[7] || 0;
+  gpSetText("ltVal", lt.toFixed(2)); gpSetText("rtVal", rt.toFixed(2));
+  if ($("ltBar").style.width !== `${(lt * 100).toFixed(0)}%`) $("ltBar").style.width = `${(lt * 100).toFixed(0)}%`;
+  if ($("rtBar").style.width !== `${(rt * 100).toFixed(0)}%`) $("rtBar").style.width = `${(rt * 100).toFixed(0)}%`;
+
+  // raw buttons
+  for (let i = 0; i < f.buttons.length; i++) {
+    const v = f.buttons[i], val = v.toFixed(2), cell = gpEl(`gpB${i}`);
+    if (!cell) continue;
+    gpSetClass(cell, "active", v > 0.02);
+    gpSetText(`gpB${i}v`, val);
+    const bar = gpEl(`gpB${i}bar`), h = `${(v * 100).toFixed(0)}%`;
+    if (bar && bar.style.height !== h) bar.style.height = h;
+  }
+  // raw axes (center-origin bars)
+  for (let i = 0; i < f.axes.length; i++) {
+    const raw = f.axes[i];
+    const v = clamp(raw, -1, 1), row = gpEl(`gpAxRow${i}`);
+    if (!row) continue;
+    gpSetClass(row, "active", Math.abs(v) > 0.05);
+    gpSetText(`gpAx${i}v`, gpFmt(raw, 5));
+    const bar = gpEl(`gpAx${i}bar`), left = v >= 0 ? "50%" : `${((1 + v) * 50).toFixed(1)}%`, w = `${(Math.abs(v) * 50).toFixed(1)}%`;
+    if (bar) { if (bar.style.left !== left) bar.style.left = left; if (bar.style.width !== w) bar.style.width = w; }
+  }
+
+  // controller map
+  gpPaintArt(gp, f, lx, ly, rx, ry);
+  // vibration controls state
+  gpSyncVib(gp);
+  // nav dot
+  gpSetClass($("navGpDot"), "on", true); gpSetClass($("navGpDot"), "tail", true);
+}
+
+function gpPaintStick(side, x, y) {
+  const s = gpS[side], pre = side === "L" ? "ls" : "rs", m = Math.hypot(x, y);
+  const px = clamp(x, -1, 1) * GP_PLOT_R, py = clamp(y, -1, 1) * GP_PLOT_R;
+  gpSetAttr(gpEl(`${pre}Dot`), "cx", px.toFixed(1)); gpSetAttr(gpEl(`${pre}Dot`), "cy", py.toFixed(1));
+  gpSetClass(gpEl(`${pre}Dot`), "over", m > 1.05);
+  gpSetAttr(gpEl(`${pre}Vec`), "x2", px.toFixed(1)); gpSetAttr(gpEl(`${pre}Vec`), "y2", py.toFixed(1));
+  s.trail.push([px, py]); if (s.trail.length > GP_TRAIL_MAX) s.trail.shift();
+  const pts = gpState.circularity ? "" : s.trail.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  gpSetAttr(gpEl(`${pre}Trail`), "points", pts);
+  if (gpState.circularity && m > 0.2) {
+    let a = Math.atan2(y, x); if (a < 0) a += Math.PI * 2;
+    const bin = Math.floor(a / GP_BIN + 0.5) % GP_BINS;
+    if (m > s.bins[bin]) {
+      if (!s.bins[bin]) s.touched++;
+      s.bins[bin] = m;
+      gpDrawCircularity(side);
+      s.err = gpCircErr(side);
+      gpSetText(`${pre}CircErr`, s.err == null ? "Err —" : `Err ${(s.err * 100).toFixed(1)}%`);
+    }
+  }
+}
+
+function gpPaintArt(gp, f, lx, ly, rx, ry) {
+  if (!gpArtFills) {
+    gpArtFills = {};
+    document.querySelectorAll("#gpArt [data-gp-fill]").forEach(el => { gpArtFills[el.dataset.gpFill] = el; });
+    gpArtDpad = gpEl("gpArtDpad"); gpArtDpadBase = gpEl("gpArtDpadBase");
+    gpArtLStick = gpEl("gpArtLStick"); gpArtRStick = gpEl("gpArtRStick");
+  }
+  const ps = /playstation|dualsense|dualshock/i.test(gp.id) || /054c/i.test(gp.id);
+  gpSetAttr(gpArtDpad, "transform", ps ? "translate(-54 -72)" : "translate(0 0)");
+  gpSetAttr(gpArtDpadBase, "transform", ps ? "translate(-54 -72)" : "translate(0 0)");
+  const lsRing = gpEl("gpArtLsRing");
+  gpSetAttr(lsRing, "cx", ps ? "162" : "108"); gpSetAttr(lsRing, "cy", ps ? "230" : "158");
+  const ox = clamp(lx, -1, 1) * 13, oy = clamp(ly, -1, 1) * 13, px = clamp(rx, -1, 1) * 13, py = clamp(ry, -1, 1) * 13;
+  gpSetAttr(gpArtLStick, "transform", `translate(${(ps ? 54 + ox : ox).toFixed(1)} ${(ps ? 72 + oy : oy).toFixed(1)})`);
+  gpSetAttr(gpArtRStick, "transform", `translate(${px.toFixed(1)} ${py.toFixed(1)})`);
+  const lsl = clamp(-0.2 + 1.2 * Math.hypot(lx, ly), 0, 1), rsl = clamp(-0.2 + 1.2 * Math.hypot(rx, ry), 0, 1);
+  for (const k in gpArtFills) {
+    let v = 0;
+    if (k === "lsl") v = lsl; else if (k === "rsl") v = rsl; else v = f.buttons[+k.slice(1)] || 0;
+    const s = v.toFixed(2);
+    if (gpArtFills[k].style.fillOpacity !== s) gpArtFills[k].style.fillOpacity = s;
+  }
+}
+
+function gpShowEmpty(list) {
+  gpSetText("gpName", "No controller detected");
+  $("gpName").title = "";
+  $("gpVendorBadge").classList.add("hidden");
+  const conn = $("gpConnPill");
+  if (conn.className !== "pill") { conn.className = "pill"; conn.innerHTML = `<span class="dot"></span>Waiting`; }
+  gpSetText("gpSub", "Connect any Xbox, PlayStation, Switch, or generic gamepad and press a button to wake it up.");
+  gpSetText("gpLiveHint", "Waiting for a controller");
+  gpSetText("gpMappingPill", "No controller");
+  gpSetClass($("gpArtWrap"), "idle", true);
+  gpSetClass($("gpArtWrap"), "unmapped", false);
+  gpSetText("gpArtHint", "Connect a controller and press any button. Lit areas and knobs follow live input; the outer ring marks full deflection.");
+  gpSetText("gpMapNote", "Map uses the W3C standard gamepad layout.");
+  ["gpInfoIndex", "gpInfoConnected", "gpInfoMapping", "gpInfoStamp", "gpInfoVib"].forEach(id => gpSetText(id, "—"));
+  ["lsX", "lsY", "rsX", "rsY", "ltVal", "rtVal"].forEach(id => gpSetText(id, id.startsWith("ls") || id.startsWith("rs") ? "0.00000" : "0.00"));
+  gpSetClass($("lsDot"), "over", false); gpSetClass($("rsDot"), "over", false);
+  gpSetAttr(gpEl("lsVec"), "x2", "0"); gpSetAttr(gpEl("lsVec"), "y2", "0");
+  gpSetAttr(gpEl("rsVec"), "x2", "0"); gpSetAttr(gpEl("rsVec"), "y2", "0");
+  gpSetAttr(gpEl("lsDot"), "cx", "0"); gpSetAttr(gpEl("lsDot"), "cy", "0");
+  gpSetAttr(gpEl("rsDot"), "cx", "0"); gpSetAttr(gpEl("rsDot"), "cy", "0");
+  gpSetText("lsMag", "0.00"); gpSetText("rsMag", "0.00");
+  gpSetText("lsReadout", "x=0.00  y=0.00  |0.00|"); gpSetText("rsReadout", "x=0.00  y=0.00  |0.00|");
+  gpSetText("lsOut", "x 0.00 · y 0.00 · |0.00|"); gpSetText("rsOut", "x 0.00 · y 0.00 · |0.00|");
+  $("ltBar").style.width = "0%"; $("rtBar").style.width = "0%";
+  gpResetCirc(true);
+  if (gpUiKey !== "__empty__") {
+    gpUiKey = "__empty__"; gpFrame = null;
+    gpBuildSlots(list || []);
+    $("gpButtons").innerHTML = ""; $("gpRawAxes").innerHTML = "";
+    gpSetClass($("gpButtonsHead"), "hidden", true); gpSetClass($("gpAxesHead"), "hidden", true);
+    gpSetClass($("gpButtons"), "hidden", true); gpSetClass($("gpRawAxes"), "hidden", true);
+    gpSetText("gpPeakOut", "Peak deflection: L 0.00 · R 0.00");
+  }
+  gpSyncVib(null);
+  gpSetClass($("navGpDot"), "on", false);
+  gpSetClass($("navGpDot"), "tail", true);
+}
+
+function gpSyncVib(pad) {
+  const cap = !!(pad && pad.vibrationActuator && typeof pad.vibrationActuator.playEffect === "function");
+  if (!cap && gpVib.mode !== "idle") gpStopVibration(true);
+  const on = gpVib.mode === "continuous", busy = gpVib.mode === "test";
+  $("gpRumbleBtn").disabled = !cap;
+  $("gpVibTestBtn").disabled = !cap;
+  $("gpVibLoopBtn").disabled = !cap;
+  $("gpVibStopBtn").disabled = gpVib.mode === "idle";
+  gpSetClass($("gpVibTestBtn"), "active", busy);
+  gpSetClass($("gpVibLoopBtn"), "active", on);
+  $("gpVibLoopBtn").setAttribute("aria-pressed", on ? "true" : "false");
+  gpSetText("gpVibLoopBtn", on ? "Continuous · on" : "Continuous");
+  const pill = $("gpVibPill");
+  const cls = !pad ? "pill local" : cap ? "pill ok" : "pill warn";
+  if (pill.className !== cls) pill.className = cls;
+  gpSetText("gpVibPill", !pad ? "No controller" : cap ? "Available" : "Unavailable");
+}
+function gpStopVibration(silent) {
+  gpVib.token++; clearInterval(gpVib.timer); clearTimeout(gpVib.clearTimer); gpVib.timer = null; gpVib.clearTimer = null;
+  const pad = gpActivePad();
+  try { if (pad && pad.vibrationActuator && typeof pad.vibrationActuator.reset === "function") { const r = pad.vibrationActuator.reset(); if (r && r.catch) r.catch(() => {}); } } catch {}
+  const was = gpVib.mode;
+  gpVib.mode = "idle";
+  gpSyncVib(gpActivePad());
+  if (!silent && was !== "idle") toast("Vibration stopped");
+}
+function gpRumble(kind) {
+  const pad = gpActivePad();
+  if (!pad || !pad.vibrationActuator || typeof pad.vibrationActuator.playEffect !== "function") { toast("This controller does not expose vibration in this browser"); return false; }
+  if (kind === "toggle" && gpVib.mode === "continuous") { gpStopVibration(); return true; }
+  clearInterval(gpVib.timer); clearTimeout(gpVib.clearTimer); gpVib.timer = null; gpVib.clearTimer = null;
+  const token = ++gpVib.token, strong = gpState.vibStrong / 100, weak = gpState.vibWeak / 100;
+  const pulse = duration => {
+    try { const r = pad.vibrationActuator.playEffect("dual-rumble", { startDelay: 0, duration, strongMagnitude: strong, weakMagnitude: weak }); if (r && typeof r.catch === "function") r.catch(() => {}); } catch {}
+  };
+  if (kind === "toggle") {
+    gpVib.mode = "continuous"; gpSyncVib(pad);
+    pulse(1000);
+    gpVib.timer = setInterval(() => { if (gpVib.token === token && gpVib.mode === "continuous") pulse(1000); }, 900);
+    toast("Continuous vibration on");
+  } else {
+    const ms = gpState.vibMs;
+    gpVib.mode = "test"; gpSyncVib(pad);
+    pulse(ms);
+    toast(`Vibration ${ms >= 1000 ? (ms / 1000) + " s" : ms + " ms"}`);
+    gpVib.clearTimer = setTimeout(() => { if (gpVib.token === token && gpVib.mode === "test") { gpVib.mode = "idle"; gpSyncVib(gpActivePad()); } }, ms + 80);
+  }
+  return true;
+}
+
+function gpActivePad() {
+  if (!navigator.getGamepads || gpActiveIndex == null) return null;
+  const list = navigator.getGamepads();
+  return list ? list[gpActiveIndex] || null : null;
+}
+function gpSelectSlot(i) {
+  if (i === gpActiveIndex) return;
+  if (gpVib.mode !== "idle") gpStopVibration(true);
+  gpActiveIndex = i; gpUiKey = ""; gpPaintedKey = ""; gpFrame = null;
+  gpPeakL = 0; gpPeakR = 0;
+  gpResetCirc(true);
+  gpPoll();
+}
+function gpPoll() {
+  const raw = navigator.getGamepads ? navigator.getGamepads() : [];
+  const list = raw ? Array.from(raw) : [];
+  const wantSlots = Math.max(4, list.length);
+  if (wantSlots !== gpSlotCount) { gpSlotCount = wantSlots; gpUiKey = ""; }
+
+  const active = gpActiveIndex != null ? list[gpActiveIndex] || null : null;
+  if (!active) {
+    const first = list.findIndex(p => p);
+    if (first >= 0) {
+      const had = gpActiveIndex != null;
+      gpActiveIndex = first; gpUiKey = ""; gpPaintedKey = ""; gpFrame = null;
+      gpPeakL = 0; gpPeakR = 0; gpResetCirc(true);
+      if (had) toast(`Active controller disconnected — switched to slot ${first + 1}: ${gpSplitName(list[first].id).big}`);
+    } else gpActiveIndex = null;
+  }
+  const gp = gpActiveIndex != null ? list[gpActiveIndex] || null : null;
+  const visible = state.section === "gamepad";
+  const wasEmpty = gpPaintedKey === "__empty__";
+  if (!gp) {
+    if (visible || !wasEmpty) { gpShowEmpty(list); gpPaintedKey = "__empty__"; gpUiKey = "__empty__"; }
+    return;
+  }
+  const f = gpExtract(gp);
+  const topo = [gpSlotCount, list.map(p => p ? `${p.index}:${p.id}:${p.buttons ? p.buttons.length : 0}:${p.axes ? p.axes.length : 0}:${p.mapping || ""}` : "-").join("|"), gpActiveIndex].join("~");
+  const sameFrame = gpFrame && gpFrame.topo === topo && gpFrame.stamp === gp.timestamp &&
+    gpFrame.axes.length === f.axes.length && gpFrame.buttons.length === f.buttons.length &&
+    f.axes.every((v, i) => v === gpFrame.axes[i]) && f.buttons.every((v, i) => v === gpFrame.buttons[i]) && f.pressed.every((v, i) => v === gpFrame.pressed[i]);
+  if (visible && (!sameFrame || gpPaintedKey !== topo || wasEmpty)) {
+    gpPaintLive(gp, f, list);
+    gpUpdateTicks(list);
+    gpPaintedKey = topo;
+  } else if (!visible && (wasEmpty || gpFrame === null)) {
+    // populate once while hidden so the section is ready when opened (no per-frame work)
+    gpPaintLive(gp, f, list);
+    gpUpdateTicks(list);
+    gpPaintedKey = topo;
+    gpFrame = null;
+  }
+  gpFrame = { topo, stamp: gp.timestamp, axes: f.axes, buttons: f.buttons, pressed: f.pressed };
+  if (!visible) gpSyncVib(gp);
+}
+
+async function gpCopySnapshot() {
+  const pad = gpActivePad();
+  if (!pad) { toast("No controller to copy"); return; }
+  const snap = {
+    id: pad.id, index: pad.index, connected: !!pad.connected, mapping: pad.mapping || null, timestamp: pad.timestamp,
+    vibrationActuator: !!pad.vibrationActuator, pose: pad.pose || null, hand: pad.hand || null,
+    axes: Array.from(pad.axes || []),
+    buttons: Array.from(pad.buttons || [], (b, i) => typeof b === "number"
+      ? { index: i, pressed: b > 0.5, value: b }
+      : { index: i, pressed: !!b?.pressed, touched: !!b?.touched, value: b?.value ?? 0 }),
+  };
+  const text = JSON.stringify(snap, null, 2);
+  try { await navigator.clipboard.writeText(text); toast("Raw snapshot copied"); }
+  catch { log(text, "pkt"); toast("Clipboard unavailable — snapshot written to the packet log"); }
 }
 
 function initGamepadHub() {
-  const box = $("gpButtons"); box.innerHTML = "";
-  GP_LABELS.forEach((lbl, i) => {
-    const d = document.createElement("div"); d.className = "gp-btn"; d.id = `gpB${i}`; d.textContent = lbl;
-    box.appendChild(d);
-  });
   $("gpDzIn").value = String(gpState.dzIn); $("gpDzInVal").textContent = `${gpState.dzIn}%`;
   $("gpDzOut").value = String(gpState.dzOut); $("gpDzOutVal").textContent = `${gpState.dzOut}%`;
   $("gpCurve").value = gpState.curve;
-  drawCurveSvg();
-  $("gpDzIn").oninput = () => { gpState.dzIn = +$("gpDzIn").value; $("gpDzInVal").textContent = `${gpState.dzIn}%`; saveLS("pr_gamepad", gpState); drawCurveSvg(); };
-  $("gpDzOut").oninput = () => { gpState.dzOut = +$("gpDzOut").value; $("gpDzOutVal").textContent = `${gpState.dzOut}%`; saveLS("pr_gamepad", gpState); drawCurveSvg(); };
-  $("gpCurve").onchange = () => { gpState.curve = $("gpCurve").value; saveLS("pr_gamepad", gpState); drawCurveSvg(); };
-  $("gpResetDriftBtn").onclick = () => { gpPeakL = 0; gpPeakR = 0; $("gpPeakOut").textContent = "Peak deflection: L 0.00 · R 0.00"; };
-  $("gpRumbleBtn").onclick = async () => {
-    const gp = navigator.getGamepads?.()[gpActiveIndex ?? 0];
-    if (gp?.vibrationActuator?.playEffect) {
-      await gp.vibrationActuator.playEffect("dual-rumble", { duration: 400, strongMagnitude: 0.7, weakMagnitude: 0.4 });
-      toast("Rumble played");
-    } else toast("Controller does not expose rumble in this browser");
-  };
-  const pollGp = () => {
-    const list = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
-    const gp = list[0];
-    if (gp) {
-      gpActiveIndex = gp.index;
-      $("navGpDot").className = "dot on tail";
-      $("gpName").textContent = gp.id.slice(0, 56);
-      $("gpConnPill").className = "pill ok"; $("gpConnPill").innerHTML = `<span class="dot on"></span>Connected`;
-      $("gpSub").textContent = `Slot ${gp.index} · mapping: ${gp.mapping || "raw"} · ${gp.buttons.length} buttons · ${gp.axes.length} axes`;
-      $("gpRumbleBtn").disabled = !gp.vibrationActuator;
-      const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0, rx = gp.axes[2] || 0, ry = gp.axes[3] || 0;
-      const lm = Math.hypot(lx, ly), rm = Math.hypot(rx, ry);
-      gpPeakL = Math.max(gpPeakL, lm); gpPeakR = Math.max(gpPeakR, rm);
-      $("lsDot").style.left = `${50 + lx * 42}%`; $("lsDot").style.top = `${50 + ly * 42}%`;
-      $("rsDot").style.left = `${50 + rx * 42}%`; $("rsDot").style.top = `${50 + ry * 42}%`;
-      $("lsReadout").textContent = `x=${lx.toFixed(2)}  y=${ly.toFixed(2)}  |${lm.toFixed(2)}|`;
-      $("rsReadout").textContent = `x=${rx.toFixed(2)}  y=${ry.toFixed(2)}  |${rm.toFixed(2)}|`;
-      $("gpPeakOut").textContent = `Peak deflection: L ${gpPeakL.toFixed(2)} · R ${gpPeakR.toFixed(2)}`;
-      const lt = gp.buttons[6]?.value || 0, rt = gp.buttons[7]?.value || 0;
-      $("ltVal").textContent = lt.toFixed(2); $("ltBar").style.width = `${lt * 100}%`;
-      $("rtVal").textContent = rt.toFixed(2); $("rtBar").style.width = `${rt * 100}%`;
-      GP_LABELS.forEach((_, i) => $(`gpB${i}`)?.classList.toggle("pressed", !!gp.buttons[i]?.pressed));
-    } else {
-      $("navGpDot").className = "dot tail";
-      $("gpRumbleBtn").disabled = true;
+  $("gpVibStrong").value = String(gpState.vibStrong); $("gpVibStrongVal").textContent = `${gpState.vibStrong}%`;
+  $("gpVibWeak").value = String(gpState.vibWeak); $("gpVibWeakVal").textContent = `${gpState.vibWeak}%`;
+  $("gpVibMs").value = String(gpState.vibMs);
+  const saveState = () => saveLS("pr_gamepad", gpState);
+  const reShaped = () => { gpPaintedKey = ""; gpFrame = null; };
+  $("gpDzIn").oninput = () => { gpState.dzIn = gpNum($("gpDzIn").value, 0, 40, 8); $("gpDzInVal").textContent = `${gpState.dzIn}%`; if (gpState.dzOut <= gpState.dzIn) { gpState.dzOut = Math.min(100, gpState.dzIn + 10); $("gpDzOut").value = String(gpState.dzOut); $("gpDzOutVal").textContent = `${gpState.dzOut}%`; } saveState(); drawCurveSvg(); reShaped(); };
+  $("gpDzOut").oninput = () => { gpState.dzOut = Math.max(gpNum($("gpDzOut").value, 60, 100, 100), gpState.dzIn + 1); $("gpDzOut").value = String(gpState.dzOut); $("gpDzOutVal").textContent = `${gpState.dzOut}%`; saveState(); drawCurveSvg(); reShaped(); };
+  $("gpCurve").onchange = () => { gpState.curve = ["linear", "aggressive", "precision"].includes($("gpCurve").value) ? $("gpCurve").value : "linear"; saveState(); drawCurveSvg(); reShaped(); };
+  $("gpVibStrong").oninput = () => { gpState.vibStrong = gpNum($("gpVibStrong").value, 0, 100, 100); $("gpVibStrongVal").textContent = `${gpState.vibStrong}%`; saveState(); };
+  $("gpVibWeak").oninput = () => { gpState.vibWeak = gpNum($("gpVibWeak").value, 0, 100, 70); $("gpVibWeakVal").textContent = `${gpState.vibWeak}%`; saveState(); };
+  $("gpVibMs").onchange = () => { gpState.vibMs = [200, 500, 1000, 2000, 5000].includes(+$("gpVibMs").value) ? +$("gpVibMs").value : 1000; saveState(); };
+  $("gpCircBtn").onclick = () => gpSetCircularity(!gpState.circularity);
+  $("gpResetDriftBtn").onclick = () => { gpPeakL = 0; gpPeakR = 0; $("gpPeakOut").textContent = "Peak deflection: L 0.00 · R 0.00"; if (gpState.circularity) gpResetCirc(false); };
+  $("gpRumbleBtn").onclick = () => gpRumble("test");
+  $("gpVibTestBtn").onclick = () => gpRumble("test");
+  $("gpVibLoopBtn").onclick = () => gpRumble("toggle");
+  $("gpVibStopBtn").onclick = () => gpStopVibration();
+  $("gpCopyJson").onclick = () => gpCopySnapshot();
+  $("gpSlots").onkeydown = e => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const dir = e.key === "ArrowRight" ? 1 : -1, start = gpActiveIndex == null ? -1 : gpActiveIndex;
+    for (let step = 1; step <= gpSlotCount; step++) {
+      const j = (((start + dir * step) % gpSlotCount) + gpSlotCount) % gpSlotCount;
+      const b = document.querySelector(`.gp-slot[data-gp-slot="${j}"]`);
+      if (b && !b.disabled) {
+        e.preventDefault(); gpSelectSlot(j);
+        const nb = document.querySelector(`.gp-slot[data-gp-slot="${j}"]`);
+        if (nb && typeof nb.focus === "function") nb.focus();
+        return;
+      }
     }
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(pollGp);
   };
-  if (typeof requestAnimationFrame === "function") requestAnimationFrame(pollGp);
+  gpSetCircularity(gpState.circularity);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("gamepadconnected", () => { gpPaintedKey = ""; gpFrame = null; });
+    window.addEventListener("gamepaddisconnected", () => { gpPaintedKey = ""; gpFrame = null; if (gpVib.mode !== "idle") gpStopVibration(true); });
+    window.addEventListener("blur", () => { if (gpVib.mode !== "idle") gpStopVibration(true); });
+  }
+  drawCurveSvg();
+  gpPoll(); // populate slot strip + empty/connected state before the section is opened
+}
+
+function gpLoop() {
+  gpPoll();
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(gpLoop);
 }
 
 // ---------------------------------------------------------------------------
@@ -3917,6 +4729,7 @@ $("kbPhotoImg").addEventListener("error", () => { if (state.boardView === "photo
   initMacroStudio();
   initMouseHub();
   initGamepadHub();
+  gpLoop();
   state.mode = $("mode").value;
   finalizeBulkHint();
   setStatus("not connected");

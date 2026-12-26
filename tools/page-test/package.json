@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Offline DOM harness for crates/eyooso-web/static/index.html — boots the real page script against the real markup with a virtual keyboard and asserts the UI + session engine behavior.",
   "scripts": {
-    "test": "node test.mjs"
+    "test": "node test.mjs && node gamepad.test.mjs"
   },
   "dependencies": {
     "linkedom": "0.18.12"
