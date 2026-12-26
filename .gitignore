@@ -1,0 +1,40 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Prebuilt release binaries (attach these to GitHub Releases instead)
+/dist/
+*.exe
+*.dll
+*.pdb
+
+# Node / test harness dependencies
+node_modules/
+npm-debug.log*
+
+# Packet captures, disassembly dumps, and scratch outputs
+*.pcap
+*.pcapng
+*.apmx86
+*.asm
+scratch/
+
+# Local profiles, secrets, and agent/editor configs
+Profile3.xml
+.commandcode/
+.claude/
+.codex/
+.gemini/
+*.rea.backup*
+.env
+.env.*
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.bak
+*.log

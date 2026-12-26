@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Rust tests
+        run: cargo test --workspace
+
+      - name: Run release build
+        run: cargo build --release
+
+      - name: Run web UI DOM harness
+        working-directory: tools/page-test
+        run: |
+          npm ci
+          npm test

@@ -1,0 +1,9 @@
+[workspace]
+members = [
+    "crates/eyooso-hid",
+    "crates/eyooso-protocol",
+    "crates/eyooso-profile",
+    "crates/eyooso-cli",
+    "crates/eyooso-web",
+]
+resolver = "2"
