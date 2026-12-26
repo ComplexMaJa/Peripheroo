@@ -66,7 +66,41 @@ const harness = `
   const \$ = id => document.getElementById(id);
 
   // 1 — boot & 7153_AUSXHERGB layout
+  check("brand title is Peripheroo", /Peripheroo/.test(document.title));
   check("sim mode auto-selected from ?sim=1", $("mode").value === "sim");
+  check("light theme active by default", document.documentElement.getAttribute("data-theme") === "light");
+  applyTheme("dark");
+  check("dark theme switches cleanly", document.documentElement.getAttribute("data-theme") === "dark");
+  applyTheme("light");
+  setBoardView("keymap");
+  check("keymap view toggle sets data-view=keymap", $("boardStage").getAttribute("data-view") === "keymap");
+  setBoardView("heatmap");
+  check("heatmap view toggle sets data-view=heatmap", $("boardStage").getAttribute("data-view") === "heatmap");
+  setBoardView("photo");
+  check("photo view toggle sets data-view=photo", $("boardStage").getAttribute("data-view") === "photo");
+  check("all 6 keyboard feature tabs exist",
+        ["actuation","lighting","keymap","senior","macros","performance"].every(t => !!$("kbtab-" + t)));
+  check("lighting apply button and card exist and apply cleanly", (() => {
+    $("rgbBright").value = "4"; $("rgbBright").oninput();
+    const dirtyBefore = !$("lightDirtyBadge").classList.contains("hidden");
+    $("lightApplyBtn").click();
+    const cleanAfter = $("lightDirtyBadge").classList.contains("hidden");
+    return dirtyBefore && cleanAfter && $("lightStatusPill").textContent.includes("Saved");
+  })());
+  check("exact 18 E-YOOSO KB lighting modes and 6 side modes present",
+        document.querySelectorAll("#rgbModeGrid button").length === 18 &&
+        document.querySelectorAll("#sideMode option").length === 6,
+        "kb=" + document.querySelectorAll("#rgbModeGrid button").length + " side=" + document.querySelectorAll("#sideMode option").length);
+  check("LEOBOG Gm3 mouse section has photo, 5 hotspots, 6 DPI stages, 10 LED modes",
+        !!document.querySelector('img[src="/assets/mouse-gm3.png"]') &&
+        document.querySelectorAll(".gm3-hotspot").length === 5 &&
+        document.querySelectorAll("#dpiStages .list-row").length === 6 &&
+        document.querySelectorAll("#mLightMode option").length === 10);
+  setSection("mouse");
+  check("mouse section toggles visible", !$("sec-mouse").classList.contains("hidden") && $("sec-keyboard").classList.contains("hidden"));
+  setSection("gamepad");
+  check("gamepad section toggles visible", !$("sec-gamepad").classList.contains("hidden"));
+  setSection("keyboard");
   const caps = [...document.querySelectorAll(".keycap")];
   check("exactly 61 keys rendered (no inert 7186 keys)", caps.length === 61, "got " + caps.length);
   check("zero read-only keycaps (all 61 writable)", document.querySelectorAll(".keycap.ro").length === 0);
@@ -132,6 +166,11 @@ const harness = `
   check("calibrated query returns status 0 and 61 cells",
         cal.status === 0 && cal.cells.length === 61,
         JSON.stringify({ status: cal.status, count: cal.cells.length }));
+  const rSet = await transports.sim.setRate(4);
+  const sSet = await transports.sim.setSpeed(2);
+  check("sim polling rate & scan speed write + verify",
+        rSet.verified && rSet.value === 4 && sSet.verified && sSet.value === 2,
+        JSON.stringify({ rSet, sSet }));
 
   // 4 — write across ALL rows including previously unreachable SPACE (5,6), ENTER (3,14), RCTRL (5,12)
   document.querySelector('.keycap[data-rc="5,12"]').click();

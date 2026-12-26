@@ -1,0 +1,9 @@
+[package]
+name = "leobog-gm3"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+eyooso-hid = { path = "../eyooso-hid" }
+serde = { version = "1", features = ["derive"] }

@@ -5,9 +5,10 @@
 Rust replacement for the E-YOOSO magnetic-axis keyboard software
 (`C:\Program Files (x86)\E-YOOSO MAGNETIC AXIS KEYBOARD\E-YOOSO.exe` + `witmodSdk.dll`,
 Qt5 C++ app by Witmod).
-Workspace: `eyooso-web-driver` (Cargo workspace, 5 crates).
+Workspace: `eyooso-web-driver` (Cargo workspace, 6 crates).
 Release binaries (built into `target\release\`, optionally copied to `dist\`):
-`eyooso.exe` (CLI), `eyooso-web.exe` (Axum + embedded WebHID page on `127.0.0.1:3030`).
+`peripheroo.exe` (native `tao`+`wry` desktop app), `eyooso-web.exe` (Axum +
+embedded WebHID page on `127.0.0.1:3030`), and `eyooso.exe` (CLI).
 
 ## 2. Hardware facts (verified live 2026-12-26)
 
@@ -122,7 +123,26 @@ protocol and solved the two-month actuation targeting bug:
 - Valid travel range: `0.1–4.0 mm` (QT `0.0–4.0 mm`). Replay vendor-exact shapes only.
 - Note: `E-YOOSO.exe` pushes its saved state on launch and its UI is optimistic.
 
-## 7. Open optional items
+## 7. Lighting, System & LEOBOG Gm3 Mouse (verified 2026-12-26)
+
+- **E-YOOSO RGB Lighting (`crates/eyooso-protocol/src/lighting.rs`)**:
+  - `witmodSdk.dll` maps internal `0x00..=0x1b` → wire `internal + 1` (`0x06 → 0x07` KB light,
+    `0x07 → 0x08` side light, `0x08 → 0x09` custom per-key RGB, `0x13 → 0x14` system/sleep/reset).
+  - Live KB light (`0x07 01` query, `0x07 0e` write + `ms_tag` BE at bytes `62..64`) **verified**:
+    `Static #00ff88` write+read-back and restore to `Breath (mode=2) bri=5 spd=3 #ff0000 colorful=true dirOpt=5` passed.
+  - Sleep query (`0x14 02 00 00 01`) **verified**: `lightSleepSec=60, deepSleepSec=1800`.
+  - Side light (`0x08`): read succeeds (`mode=2 bri=4 spd=4`), write leaves `7153_AUSXHERGB` unchanged (no programmable side strip on 60% chassis).
+  - Custom per-key RGB (`0x09`): 8 pages (7×54B + 1×18B) in 6×22 row-major order.
+- **LEOBOG Gm3 Mouse (`crates/leobog-gm3/src/lib.rs`, `258A:0138` wireless / `0136` wired)**:
+  - `MI_01&Col07`, 520-byte `HidD_SetFeature`/`GetFeature` Report ID `0x09`, `buf[1] = sum(buf[2..]) & 0xFF`
+    (note: `0x05`/`0x07`/`0x09` responses echo the header checksum `sum(buf[2..8])`).
+  - Live-verified: `ping` (`0x07`), `psd` (`0x05` = `04 00 00 00 00 23`, PAW3311 `3311-2`),
+    `battery` (`0x09` = `76%`), `config` (`0x44`/`0x04` 400B, stage 2 `1200 → 1400 → 1200` verified!),
+    and `keymap` (`0x41`/`0x01`, wire descriptors `[0x01, 1..5, 0x01, 0x00]`).
+  - Baseline mouse state preserved: `1000 Hz`, `2 ms` debounce, `5 min` sleep, active stage `0`
+    (`800, 1200, 2400, 4800, 7200, 12000` DPI).
+
+## 8. Open optional items
 
 - Manual live browser-direct WebHID chooser test (disconnect Server mode first).
 - Calibration start/stop UI wrapping `18 07` if ever desired.

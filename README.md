@@ -1,36 +1,53 @@
-# eyooso-web-driver
+# Peripheroo
 
-Rust driver + local web console for the E-YOOSO magnetic-axis keyboard
-(`7153_AUSXHERGB`, 61-key 60% ANSI, USB `0416:7372`), replacing the vendor
-software (`E-YOOSO.exe` + `witmodSdk.dll`) with a documented 6×22 matrix
-protocol layer and a web UI supporting both Server (hidapi) and browser-direct
-WebHID.
+Unified Rust driver, native desktop app, and local web console for:
+- **E-YOOSO `7153_AUSXHERGB`** magnetic-axis keyboard (`0416:7372`, 61-key 60% ANSI) —
+  actuation, Rapid Trigger, **live RGB lighting (`0x07`)**, custom per-key RGB (`0x09`),
+  sleep timers & Win Lock (`0x14`), polling rate & scan speed.
+- **LEOBOG Gm3** wireless/wired mouse (`258A:0138` / `258A:0136`, PAW3311 `3311-2`) —
+  **live battery % (`0x09`)**, up to 6 DPI stages (X/Y independent + colors), polling rate
+  (`125–1000 Hz`), debounce (`2–12 ms`), sleep timer, LED options (`0x44`/`0x04`),
+  button keymap (`0x41`/`0x01`), and factory reset (`0x06`).
+- **Gamepad** — live browser Gamepad API tester for sticks, drift, triggers, buttons, and rumble.
 
-All 61 keys **read, write, batch-write, and Rapid Trigger (`0x00`/`0x01`/`0x0c`/`0x0d`)
-are hardware-verified** (2026-12-26) against the disassembly of `E-YOOSO.exe` +
-`witmodSdk.dll` and a live `7153_AUSXHERGB` keyboard (`V1.11.04`).
+Replaces the proprietary vendor apps (`E-YOOSO.exe` + `witmodSdk.dll` and `OemDrv.exe`)
+with documented Rust protocol crates and a clean Light/Dark UI.
+
+All 61 keyboard keys (**actuation, Rapid Trigger, and RGB `0x07`**) and the **LEOBOG Gm3
+(`0x05`/`0x07`/`0x09`/`0x41`/`0x44`/`0x04`)** are **hardware-verified** (2026-12-26)
+against static disassembly, Frida captures, and live connected devices.
 
 ## Layout
 
-- `crates/eyooso-hid` — device discovery + 64-byte output-report transport over
-  `hidapi`.
+- `crates/eyooso-hid` — device discovery (`list_supported`, `list_matching`) + 64B output
+  reports and 520B feature reports over `hidapi`.
 - `crates/eyooso-protocol` — 6×22 matrix framing, `7153_AUSXHERGB` 61-key map,
-  device info/calibration queries, and verified session flows (`init_session_info`,
-  `read_cell_checked`, `set_cell`, `set_cells`).
+  device info/calibration queries, verified session flows (`init_session_info`,
+  `read_cell_checked`, `set_cell`, `set_cells`), and `lighting` module
+  (RGB `0x07`, side light `0x08`, custom per-key RGB `0x09`, sleep/Win Lock/reset `0x14`).
+- `crates/leobog-gm3` — LEOBOG Gm3 (`258A:0138`/`0136`, `MI_01&Col07`) 520-byte
+  feature-report protocol (`0x09`), checksum, `Gm3Config` lossless 400-byte round-trip,
+  battery, PSD, DPI stages, polling, debounce, sleep, LED options, keymap, macro, and reset.
 - `crates/eyooso-profile` — `MagneticProfile` XML import/export (supports
   `row`, `col`, `mode`, `actuation_x10`, `reset_x10`, `rapid_trigger`,
   `qt_press_x10`, `qt_release_x10`).
 - `crates/eyooso-cli` — `eyooso` CLI (`list`, `device-info`, `calibrated`,
   `read-all`, `read-keys`, `read-matrix`, `set-key`, `decode`, `monitor`, …).
-- `crates/eyooso-web` — Axum server on `http://127.0.0.1:3030` serving the
-  embedded single-file console page.
+- `crates/eyooso-web` — shared Axum router/assets (`eyooso_web::build_router`)
+  plus the standalone web server binary (`eyooso-web.exe` on `http://127.0.0.1:3030`).
+- `crates/peripheroo-desktop` — native Rust desktop app (`peripheroo.exe`, built
+  with `tao` + `wry` / WebView2) wrapping the exact same backend and UI in a
+  standalone window with no console or browser chrome.
 
 ## Quick start
 
-Download `eyooso.exe` and `eyooso-web.exe` from the GitHub Releases page (or
-[build from source](#testing--build) into `target\release\`):
+Download `peripheroo.exe`, `eyooso-web.exe`, and `eyooso.exe` from the GitHub
+Releases page (or [build from source](#testing--build) into `target\release\`):
 
 ```powershell
+# Native desktop app (opens a standalone Peripheroo window via WebView2)
+.\peripheroo.exe
+
 # Web console (server mode talks to the keyboard via Rust/hidapi)
 .\eyooso-web.exe          # then open http://127.0.0.1:3030
 
@@ -113,16 +130,19 @@ Features:
 cargo test --workspace
 cd tools\page-test; npm install; npm test
 cargo build --release
-Copy-Item -Force target\release\eyooso.exe, target\release\eyooso-web.exe dist\
+Copy-Item -Force target\release\eyooso.exe, target\release\eyooso-web.exe, target\release\peripheroo.exe dist\
 ```
 
-- `cargo test --workspace`: `eyooso-protocol` 14/14, `eyooso-profile` 4/4 (zero warnings).
-- `tools/page-test`: 26/26 DOM checks covering layout, auto-read snapshot,
-  `ESC` QT `0.0` preservation, `calibrated`, `RCTRL (5,12)` `0x0d` write, WASD
-  batch write, XML round-trip, WebHID report normalization (incl. `0x0d`), and
-  read interference guards.
+- `cargo test --workspace`: `eyooso-protocol` 19/19, `eyooso-profile` 4/4,
+  `leobog-gm3` 3/3 (26/26 total, zero warnings).
+- `tools/page-test`: 39/39 DOM checks covering Peripheroo branding, Light/Dark theme switching,
+  Photo/Keymap/Actuation map views, all 6 keyboard tabs, 18 KB RGB + 6 side modes,
+  LEOBOG Gm3 UI (photo, 5 hotspots, 6 DPI stages, 10 LED modes), Gamepad hub,
+  auto-read snapshot, `ESC` QT `0.0` preservation, `calibrated`, `rate`/`speed`
+  sim writes, `RCTRL (5,12)` `0x0d` write, WASD batch write, XML round-trip,
+  WebHID report normalization (incl. `0x0d`), and read interference guards.
 
-## Safety
+## Safety & Assets
 
 - Writes persist in NVM across power cycles; CLI and web UI read back and verify
   every written cell automatically.
@@ -130,3 +150,8 @@ Copy-Item -Force target\release\eyooso.exe, target\release\eyooso-web.exe dist\
   rapid bursts — replay vendor-exact shapes only.
 - `E-YOOSO.exe`'s UI is optimistic and its on-disk `appProfile_Magnetic.xml`
   files are empty; trust only device read-backs.
+- `crates/eyooso-web/static/assets/keyboard-7153.png` and
+  `crates/eyooso-web/static/assets/mouse-gm3.png` are device renders extracted from
+  the vendor software (embedded via `include_bytes!` and served at
+  `/assets/keyboard-7153.png` and `/assets/mouse-gm3.png`); review asset
+  redistribution rights before publishing publicly if needed.

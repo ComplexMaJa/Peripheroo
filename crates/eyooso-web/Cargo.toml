@@ -17,4 +17,5 @@ tower-http = { version = "0.5", features = ["fs"] }
 eyooso-hid = { path = "../eyooso-hid" }
 eyooso-protocol = { path = "../eyooso-protocol" }
 eyooso-profile = { path = "../eyooso-profile" }
+leobog-gm3 = { path = "../leobog-gm3" }
 hex = "0.4"

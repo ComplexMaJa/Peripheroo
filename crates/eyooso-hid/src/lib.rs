@@ -41,10 +41,15 @@ pub struct DeviceInfo {
 }
 
 pub fn list_supported() -> Result<Vec<DeviceInfo>> {
+    list_matching(SUPPORTED_DEVICES)
+}
+
+/// Enumerate all HID devices matching any `(vid, pid, _)` entry.
+pub fn list_matching(pairs: &[(u16, u16, &str)]) -> Result<Vec<DeviceInfo>> {
     let api = hidapi::HidApi::new().context("HidApi::new")?;
     let mut out = Vec::new();
     for d in api.device_list() {
-        if SUPPORTED_DEVICES
+        if pairs
             .iter()
             .any(|(v, p, _)| *v == d.vendor_id() && *p == d.product_id())
         {

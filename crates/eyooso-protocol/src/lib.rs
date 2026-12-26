@@ -40,6 +40,8 @@
 use anyhow::Result;
 use eyooso_hid::{OpenDevice, DEFAULT_FEATURE_LEN};
 
+pub mod lighting;
+
 pub const MATRIX_ROWS: usize = 6;
 pub const MATRIX_COLS: usize = 22;
 
@@ -410,6 +412,39 @@ pub fn magnetic_query_calibrated() -> [u8; 64] {
     r
 }
 
+/// Set scan speed / anti-shake (`E-YOOSO.exe` `0046EA50`): `[01 21 00 00 00 18 0a 01 <val>]`.
+pub fn magnetic_set_speed(val: u8) -> [u8; 64] {
+    let mut r = magnetic_base();
+    r[6] = 0x0a;
+    r[7] = 0x01;
+    r[8] = val;
+    r
+}
+
+/// Set polling/report rate (`E-YOOSO.exe` `0046EC30`): `[01 21 00 00 00 18 09 01 <val>]`.
+pub fn magnetic_set_rate(val: u8) -> [u8; 64] {
+    let mut r = magnetic_base();
+    r[6] = 0x09;
+    r[7] = 0x01;
+    r[8] = val;
+    r
+}
+
+/// Calibration control (`E-YOOSO.exe` `0046F470`): `[01 21 00 00 00 18 07 <status>]`.
+pub fn magnetic_cal_control(status: u8) -> [u8; 64] {
+    let mut r = magnetic_base();
+    r[6] = 0x07;
+    r[7] = status;
+    r
+}
+
+/// Reset / exit calibration (`E-YOOSO.exe` `00478600`): `[01 21 00 00 00 18 03]`.
+pub fn magnetic_cal_reset() -> [u8; 64] {
+    let mut r = magnetic_base();
+    r[6] = 0x03;
+    r
+}
+
 // --- Legacy Row-1 helpers kept only for `write_exp.rs` historical scenarios ---
 
 pub const WRITE_MAX_KEY: u8 = 21;
@@ -739,6 +774,59 @@ pub mod session {
             }
         }
         Err(anyhow::anyhow!("no answer to calibrated-keys query (18 08)"))
+    }
+
+    fn query_scalar(t: &dyn Transport, tr: &mut Trace, query: [u8; 64], sub: u8) -> Result<u8> {
+        let mut buf = [0u8; 64];
+        quiet_drain(t, tr);
+        write(t, tr, &query)?;
+        let deadline = std::time::Instant::now() + Duration::from_millis(500);
+        loop {
+            let rem = deadline.saturating_duration_since(std::time::Instant::now());
+            if rem.is_zero() {
+                break;
+            }
+            match t.read_timeout(&mut buf, rem.as_millis() as i32) {
+                Ok(0) => continue,
+                Ok(m) => {
+                    tr.recv(&buf[..m]);
+                    if let Some((s, v)) = parse_scalar_answer(&buf[..m]) {
+                        if s == sub {
+                            return Ok(v);
+                        }
+                    }
+                }
+                Err(e) => anyhow::bail!("read: {e:#}"),
+            }
+        }
+        Err(anyhow::anyhow!("no scalar answer for subcommand 0x{sub:02x}"))
+    }
+
+    /// Set polling rate (`18 09 01 <val>`) and read back `18 09`.
+    pub fn set_rate(t: &dyn Transport, val: u8, tr: &mut Trace) -> Result<u8> {
+        write(t, tr, &magnetic_set_rate(val))?;
+        sleep(Duration::from_millis(120));
+        let back = query_scalar(t, tr, magnetic_query_rate(), 0x09)?;
+        tr.note(format!("set rate <- {val}, read-back = {back}"));
+        Ok(back)
+    }
+
+    /// Set scan speed / anti-shake (`18 0a 01 <val>`) and read back `18 0a`.
+    pub fn set_speed(t: &dyn Transport, val: u8, tr: &mut Trace) -> Result<u8> {
+        write(t, tr, &magnetic_set_speed(val))?;
+        sleep(Duration::from_millis(120));
+        let back = query_scalar(t, tr, magnetic_query_speed(), 0x0a)?;
+        tr.note(format!("set speed <- {val}, read-back = {back}"));
+        Ok(back)
+    }
+
+    /// Reset / exit calibration state (`18 03`).
+    pub fn cal_reset(t: &dyn Transport, tr: &mut Trace) -> Result<()> {
+        write(t, tr, &magnetic_cal_reset())?;
+        sleep(Duration::from_millis(120));
+        quiet_drain(t, tr);
+        tr.note("calibration reset (18 03)");
+        Ok(())
     }
 
     fn quiet_drain(t: &dyn Transport, tr: &mut Trace) {
@@ -1327,5 +1415,17 @@ mod tests {
         let mut tr = session::Trace::default();
         let err = session::read_cell_checked(&dev, 3, 2, &mut tr).unwrap_err();
         assert!(format!("{err:#}").contains("unstable"));
+    }
+
+    #[test]
+    fn perf_and_cal_packet_shapes_match_eyooso_exe() {
+        let sp = magnetic_set_speed(3);
+        assert_eq!(&sp[..9], &[0x01, 0x21, 0x00, 0x00, 0x00, 0x18, 0x0a, 0x01, 0x03]);
+        let rt = magnetic_set_rate(8);
+        assert_eq!(&rt[..9], &[0x01, 0x21, 0x00, 0x00, 0x00, 0x18, 0x09, 0x01, 0x08]);
+        let cc = magnetic_cal_control(1);
+        assert_eq!(&cc[..8], &[0x01, 0x21, 0x00, 0x00, 0x00, 0x18, 0x07, 0x01]);
+        let cr = magnetic_cal_reset();
+        assert_eq!(&cr[..7], &[0x01, 0x21, 0x00, 0x00, 0x00, 0x18, 0x03]);
     }
 }

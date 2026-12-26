@@ -5,5 +5,7 @@ members = [
     "crates/eyooso-profile",
     "crates/eyooso-cli",
     "crates/eyooso-web",
+    "crates/peripheroo-desktop",
+    "crates/leobog-gm3",
 ]
 resolver = "2"
