@@ -22,6 +22,8 @@ use eyooso_protocol::{
 use std::collections::HashMap;
 
 mod mouse;
+mod socd;
+pub use peripheroo_socd::{CloseBehavior, SocdService};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1550,7 +1552,7 @@ async fn security_middleware(req: Request, next: Next) -> Response {
     resp
 }
 
-pub fn build_router() -> Router {
+pub fn build_router_with_socd(socd_svc: Arc<SocdService>) -> Router {
     let state = Arc::new(AppState {
         device: Mutex::new(None),
         path: Mutex::new(None),
@@ -1592,7 +1594,26 @@ pub fn build_router() -> Router {
         .route("/api/factory-reset", post(factory_reset))
         .with_state(state)
         .merge(mouse::routes())
+        .merge(socd::routes(socd_svc))
         .layer(middleware::from_fn(security_middleware))
+}
+
+pub fn build_router() -> Router {
+    build_router_with_socd(Arc::new(SocdService::new()))
+}
+
+pub async fn serve_listener_with_socd<F>(
+    listener: tokio::net::TcpListener,
+    socd_svc: Arc<SocdService>,
+    shutdown: F,
+) -> anyhow::Result<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    axum::serve(listener, build_router_with_socd(socd_svc))
+        .with_graceful_shutdown(shutdown)
+        .await?;
+    Ok(())
 }
 
 pub async fn serve_listener_with_shutdown<F>(
@@ -1602,10 +1623,7 @@ pub async fn serve_listener_with_shutdown<F>(
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
-    axum::serve(listener, build_router())
-        .with_graceful_shutdown(shutdown)
-        .await?;
-    Ok(())
+    serve_listener_with_socd(listener, Arc::new(SocdService::new()), shutdown).await
 }
 
 pub async fn serve_listener(listener: tokio::net::TcpListener) -> anyhow::Result<()> {

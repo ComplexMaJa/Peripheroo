@@ -7,5 +7,6 @@ members = [
     "crates/eyooso-web",
     "crates/peripheroo-desktop",
     "crates/leobog-gm3",
+    "crates/peripheroo-socd",
 ]
 resolver = "2"

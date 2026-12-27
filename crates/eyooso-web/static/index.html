@@ -1033,6 +1033,7 @@
           <button class="subtab" data-kbtab="senior" role="tab">Senior Keys</button>
           <button class="subtab" data-kbtab="macros" role="tab">Macros</button>
           <button class="subtab" data-kbtab="performance" role="tab">Performance</button>
+          <button class="subtab" data-kbtab="hz" role="tab">Hz Tester</button>
         </div>
       </div>
 
@@ -1388,7 +1389,7 @@
       <div id="kbtab-senior" class="hidden">
         <div class="studio-grid">
           <div class="card">
-            <h3 class="card-title">Senior Keys (DKS · MT · TGL · SOCD) <span class="pill local">Local preset · protocol pending</span></h3>
+            <h3 class="card-title">Senior Keys (DKS · MT · TGL · SOCD) <span id="seniorTabBadge" class="pill local">Local preset · protocol pending</span></h3>
             <div class="segmented" id="seniorTypeSeg" style="margin-bottom:14px">
               <button class="active" data-stype="DKS">DKS</button>
               <button data-stype="MT">Mod Tap</button>
@@ -1422,12 +1423,44 @@
               </div>
             </div>
             <div id="seniorSocdPanel" class="hidden">
-              <p class="hint" style="margin:0 0 10px">Opposing key resolution (e.g. A ↔ D last-input priority).</p>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 14px; border-radius:12px; background:var(--well); border:1px solid var(--line); margin-bottom:12px">
+                <div style="min-width:0">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                    <b style="font-size:13.5px">Universal Null Movement (SOCD)</b>
+                    <span id="socdStatusPill" class="pill local">OFF</span>
+                  </div>
+                  <small style="display:block; color:var(--dim); margin-top:2px">Works on <b>any keyboard</b> (incl. E-YOOSO Hz-61) via scan-code OS hook — no AutoHotkey needed. Kill switch: <code class="mono">Ctrl+Alt+Pause</code>.</small>
+                </div>
+                <label class="switch" title="Enable live universal SOCD">
+                  <input type="checkbox" id="socdLiveToggle">
+                  <span></span>
+                </label>
+              </div>
+              <div style="padding:8px 11px; border-radius:9px; background:var(--warn-soft); color:var(--warn); font-size:12px; margin-bottom:12px">
+                <b>Anti-cheat note:</b> Uses Windows low-level scan-code hooks (<code>SendInput</code>, inspired by Qiasfah/Null-Movement-Script). Some competitive games restrict SOCD/Snap Tap — off by default and strictly opt-in.
+              </div>
+              <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:12px">
+                <label style="display:inline-flex; align-items:center; gap:7px; font-size:12.5px; cursor:pointer">
+                  <input type="checkbox" id="socdKeepInBg" checked>
+                  Keep running in system tray when closing window
+                </label>
+                <label style="display:inline-flex; align-items:center; gap:7px; font-size:12.5px; cursor:pointer">
+                  <input type="checkbox" id="socdStartWithWin">
+                  Start SOCD silently with Windows (<code>--background</code>)
+                </label>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px">
+                <button id="socdPresetAD" type="button" class="btn chip">+ A ↔ D</button>
+                <button id="socdPresetWS" type="button" class="btn chip">+ W ↔ S</button>
+                <button id="socdPresetWASD" type="button" class="btn chip">+ WASD (A↔D + W↔S)</button>
+                <button id="socdPresetArrows" type="button" class="btn chip">+ Arrows (←→ ↑↓)</button>
+                <button id="socdExportAhkBtn" type="button" class="btn sm" style="margin-left:auto">Export AHK v2</button>
+              </div>
               <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center">
                 <label>Key A <select id="socdA"></select></label>
                 <label>Key B <select id="socdB"></select></label>
                 <label>Resolution
-                  <select id="socdMode"><option value="last">Last input wins</option><option value="neutral">Neutral (cancel)</option><option value="a">Key A priority</option><option value="b">Key B priority</option></select>
+                  <select id="socdMode"><option value="last">Last input wins (Null Movement)</option><option value="neutral">Neutral (cancel)</option><option value="a">Key A priority</option><option value="b">Key B priority</option></select>
                 </label>
               </div>
             </div>
@@ -1546,6 +1579,28 @@
           </div>
         </div>
       </div>
+
+      <!-- ---- KB TAB 7: HZ TESTER (Live Keyboard Polling Rate Tester) ---- -->
+      <div id="kbtab-hz" class="hidden">
+        <div class="card">
+          <h3 class="card-title">
+            Keyboard Polling Rate Tester
+            <span id="kbHzStatus" class="pill local">Idle</span>
+            <span class="spacer"></span>
+            <button id="kbHzToggle" class="btn primary sm">Start test</button>
+            <button id="kbHzReset" class="btn sm ghost">Reset</button>
+          </h3>
+          <div class="kv-grid" style="margin-bottom:14px">
+            <div class="kv"><small>Current</small><b id="kbHzCur">— Hz</b></div>
+            <div class="kv"><small>Average</small><b id="kbHzAvg">— Hz</b></div>
+            <div class="kv"><small>Peak</small><b id="kbHzPeak">— Hz</b></div>
+            <div class="kv"><small>Min Δt</small><b id="kbHzMinDt">— ms</b></div>
+            <div class="kv"><small>Events</small><b id="kbHzCount">0</b></div>
+          </div>
+          <svg id="kbHzChart" viewBox="0 0 600 120" style="width:100%; height:130px; background:var(--well); border:1px solid var(--line); border-radius:11px; display:block" aria-label="Keyboard Hz graph"></svg>
+          <p class="hint" style="margin-top:10px">Click <b>Start test</b>, then rapidly alternate keys (e.g. <code>A</code>/<code>D</code>) to measure real keyboard event intervals. Note: holding one key measures OS repeat rate (~30 Hz), not USB polling rate.</p>
+        </div>
+      </div>
     </section>
 
     <!-- ==================== MOUSE SECTION (LEOBOG Gm3 PAW3311) ==================== -->
@@ -1579,6 +1634,7 @@
           <button class="subtab active" data-mtab="perf">Sensor &amp; DPI</button>
           <button class="subtab" data-mtab="buttons">Buttons</button>
           <button class="subtab" data-mtab="light">Lighting</button>
+          <button class="subtab" data-mtab="hz">Hz Tester</button>
         </div>
       </div>
 
@@ -1693,6 +1749,28 @@
             <button id="mouseLightApplyBtn" class="btn primary" disabled>Apply lighting</button>
           </div>
         </div>
+      </div>
+
+      <div id="mtab-hz" class="card hidden">
+        <h3 class="card-title">
+          Mouse Polling Rate Tester
+          <span id="mouseHzStatus" class="pill local">Idle</span>
+          <span class="spacer"></span>
+          <button id="mouseHzToggle" class="btn primary sm">Start test</button>
+          <button id="mouseHzReset" class="btn sm ghost">Reset</button>
+        </h3>
+        <div class="kv-grid" style="margin-bottom:14px">
+          <div class="kv"><small>Current</small><b id="mouseHzCur">— Hz</b></div>
+          <div class="kv"><small>Average</small><b id="mouseHzAvg">— Hz</b></div>
+          <div class="kv"><small>Peak</small><b id="mouseHzPeak">— Hz</b></div>
+          <div class="kv"><small>Min Δt</small><b id="mouseHzMinDt">— ms</b></div>
+          <div class="kv"><small>Samples</small><b id="mouseHzCount">0</b></div>
+        </div>
+        <div id="mouseHzPad" style="display:grid; place-items:center; height:120px; margin-bottom:12px; border-radius:12px; border:1.5px dashed var(--line-hi); background:var(--well); color:var(--dim); font-size:13px; user-select:none">
+          Click <b>Start test</b>, then move your mouse briskly in circles inside this area
+        </div>
+        <svg id="mouseHzChart" viewBox="0 0 600 120" style="width:100%; height:130px; background:var(--well); border:1px solid var(--line); border-radius:11px; display:block" aria-label="Mouse Hz graph"></svg>
+        <p class="hint" style="margin-top:10px">Uses high-resolution <code>pointerrawupdate</code> + coalesced events (falls back to <code>pointermove</code>). Works on <b>any</b> mouse from 125 Hz up to 8000 Hz.</p>
       </div>
     </section>
 
@@ -1987,6 +2065,25 @@
               <button id="gpCopyJson" class="btn sm ghost" type="button">Copy raw snapshot (JSON)</button>
             </div>
           </div>
+
+          <div class="card">
+            <h3 class="card-title">
+              Hz Tester
+              <span id="gpHzStatus" class="pill local">Idle</span>
+              <span class="spacer"></span>
+              <button id="gpHzToggle" class="btn primary sm" type="button">Start</button>
+              <button id="gpHzReset" class="btn sm ghost" type="button">Reset</button>
+            </h3>
+            <div class="gp-info">
+              <div><small>Current</small><b class="mono" id="gpHzCur">— Hz</b></div>
+              <div><small>Average</small><b class="mono" id="gpHzAvg">— Hz</b></div>
+              <div><small>Peak</small><b class="mono" id="gpHzPeak">— Hz</b></div>
+              <div><small>Min Δt</small><b class="mono" id="gpHzMinDt">— ms</b></div>
+              <div><small>Samples</small><b class="mono" id="gpHzCount">0</b></div>
+            </div>
+            <svg id="gpHzChart" viewBox="0 0 300 76" style="width:100%; height:82px; margin-top:10px; background:var(--well); border:1px solid var(--line); border-radius:10px; display:block" aria-label="Gamepad Hz graph"></svg>
+            <p class="hint" style="margin-top:8px">Move a stick or trigger rapidly while active to measure live <code>gamepad.timestamp</code> update rate.</p>
+          </div>
         </aside>
       </div>
     </section>
@@ -2044,13 +2141,23 @@
           <label for="optDefaultPhoto">Default keyboard view: Photo render</label>
           <label class="switch"><input type="checkbox" id="optDefaultPhoto" checked><span></span></label>
         </div>
+        <div class="slider-block" style="border-top:1px solid var(--line); padding-top:12px">
+          <div class="slider-head"><label for="optCloseBehavior">When closing window (desktop app)</label>
+            <select id="optCloseBehavior">
+              <option value="ask">Ask every time (first-time prompt)</option>
+              <option value="tray">Minimize to system tray</option>
+              <option value="quit">Quit Peripheroo completely</option>
+            </select>
+          </div>
+          <p class="hint">When you choose <b>Yes</b> or <b>No</b> in the first-time close popup, your choice is saved here automatically.</p>
+        </div>
       </div>
     </section>
 
     <!-- ==================== ABOUT SECTION ==================== -->
     <section id="sec-about" class="section hidden">
       <div class="page-head">
-        <div><h1>About Peripheroo <span class="pill ok" style="vertical-align:middle; font-size:12px">v1.0.0</span></h1><p>Open-source Rust + WebHID peripheral hub for E-YOOSO magnetic keyboards, LEOBOG Gm3 mice, and gamepads.</p></div>
+        <div><h1>About Peripheroo <span class="pill ok" style="vertical-align:middle; font-size:12px">v1.1.0</span></h1><p>Open-source Rust + WebHID peripheral hub for E-YOOSO magnetic keyboards, LEOBOG Gm3 mice, and gamepads.</p></div>
       </div>
       <div class="cards-2">
         <div class="card">
@@ -2061,7 +2168,9 @@
             <div class="list-row"><div class="meta"><b>Polling Rate, Scan Speed, Calibration &amp; System</b><small><code>18 09</code> / <code>18 0a</code> / <code>18 08</code> / <code>18 03</code> plus <code>0x14</code> sleep, Win Lock, and factory reset across all transports</small></div><span class="pill ok">Live</span></div>
             <div class="list-row"><div class="meta"><b>LEOBOG Gm3 Mouse Hub</b><small>520B Feature Report (<code>0x44</code>/<code>0x04</code>/<code>0x41</code>/<code>0x01</code>/<code>0x06</code>) for DPI, polling, debounce, buttons &amp; lighting via Native/Server hidapi (WebHID button probes VID:PID only)</small></div><span class="pill ok">Live · hidapi</span></div>
             <div class="list-row"><div class="meta"><b>Gamepad Tester &amp; Rumble</b><small>Browser Gamepad API — slots, raw meters, circularity trace, controller map, vibration</small></div><span class="pill ok">Live</span></div>
-            <div class="list-row"><div class="meta"><b>Key Config, Senior Keys &amp; Macros</b><small>Local profile editors persisted in localStorage (firmware write UI pending)</small></div><span class="pill local">Local preset</span></div>
+            <div class="list-row"><div class="meta"><b>Universal Snap Tap / SOCD (Any Keyboard)</b><small>Scan-code Windows <code>WH_KEYBOARD_LL</code> Null-Movement engine (last/neutral/priority, <code>Ctrl+Alt+Pause</code> kill switch) + AHK v2 export + Tray auto-start</small></div><span class="pill ok">Live · OS hook</span></div>
+            <div class="list-row"><div class="meta"><b>Universal Hz Tester (Keyboard · Mouse · Gamepad)</b><small>Live polling-rate graph using <code>pointerrawupdate</code>, key-event deltas, and <code>gamepad.timestamp</code></small></div><span class="pill ok">Live</span></div>
+            <div class="list-row"><div class="meta"><b>Key Config, DKS, MT, TGL &amp; Macros</b><small>Local profile editors persisted in localStorage (firmware write UI pending)</small></div><span class="pill local">Local preset</span></div>
           </div>
         </div>
         <div class="card">
@@ -3000,7 +3109,7 @@ function setKbTab(name) {
   if (name !== "macros" && typeof stopMacroRecording === "function") stopMacroRecording();
   state.kbTab = name;
   document.querySelectorAll("[data-kbtab]").forEach(b => b.classList.toggle("active", b.dataset.kbtab === name));
-  ["actuation", "lighting", "keymap", "senior", "macros", "performance"].forEach(t => {
+  ["actuation", "lighting", "keymap", "senior", "macros", "performance", "hz"].forEach(t => {
     $(`kbtab-${t}`).classList.toggle("hidden", t !== name);
   });
   if (name === "lighting") startRgbLoop();
@@ -4184,17 +4293,210 @@ function initRemapStudio() {
 }
 
 // ---------------------------------------------------------------------------
-// Senior Keys (DKS / MT / TGL / SOCD)
+// Senior Keys (DKS / MT / TGL / Live Universal SOCD)
 // ---------------------------------------------------------------------------
+const SOCD_SCANCODES = {
+  ESC: "SC001", "1": "SC002", "2": "SC003", "3": "SC004", "4": "SC005", "5": "SC006",
+  "6": "SC007", "7": "SC008", "8": "SC009", "9": "SC00A", "0": "SC00B", "-": "SC00C",
+  "=": "SC00D", BKSP: "SC00E", TAB: "SC00F", Q: "SC010", W: "SC011", E: "SC012",
+  R: "SC013", T: "SC014", Y: "SC015", U: "SC016", I: "SC017", O: "SC018", P: "SC019",
+  "[": "SC01A", "]": "SC01B", ENTER: "SC01C", LCTRL: "SC01D", A: "SC01E", S: "SC01F",
+  D: "SC020", F: "SC021", G: "SC022", H: "SC023", J: "SC024", K: "SC025", L: "SC026",
+  ";": "SC027", "'": "SC028", LSHIFT: "SC02A", "\\": "SC02B", Z: "SC02C", X: "SC02D",
+  C: "SC02E", V: "SC02F", B: "SC030", N: "SC031", M: "SC032", ",": "SC033", ".": "SC034",
+  "/": "SC035", RSHIFT: "SC036", LALT: "SC038", SPACE: "SC039", CAPS: "SC03A",
+  RALT: "SC138", RCTRL: "SC11D", UP: "SC148", LEFT: "SC14B", RIGHT: "SC14D", DOWN: "SC150",
+};
+const SOCD_EXTRA_KEYS = ["UP", "DOWN", "LEFT", "RIGHT"];
 let seniorKeys = (() => {
   const raw = loadLS("pr_senior", []);
-  return Array.isArray(raw) ? raw.filter(s => isPlainObj(s) && ["DKS", "MT", "TGL", "SOCD"].includes(s.type)) : [];
+  return Array.isArray(raw) ? raw.filter(s => isPlainObj(s) && ["DKS", "MT", "TGL", "SOCD"].includes(s.type)).map(s =>
+    s.type === "SOCD" ? { ...s, enabled: s.enabled !== false } : s
+  ) : [];
 })();
 let seniorType = "DKS";
+let socdLiveEnabled = false;
+let socdPollTimer = null;
 const dksMatrix = Array.from({ length: 4 }, () => [false, false, false, false]);
+
+function getSocdPairs() {
+  return seniorKeys
+    .filter(s => s.type === "SOCD")
+    .map(s => ({ a: String(s.a), b: String(s.b), mode: ["last", "neutral", "a", "b"].includes(s.mode) ? s.mode : "last", enabled: s.enabled !== false }));
+}
+
+function validateSocdPairsClient(pairs) {
+  const used = new Set();
+  for (const p of pairs) {
+    if (!p.enabled) continue;
+    const a = p.a.toUpperCase(), b = p.b.toUpperCase();
+    if (a === b) return `SOCD pair cannot use the same key twice (${a})`;
+    if (used.has(a)) return `SOCD key ${a} is already used by another active pair`;
+    if (used.has(b)) return `SOCD key ${b} is already used by another active pair`;
+    used.add(a); used.add(b);
+  }
+  return null;
+}
+
+function setSocdStatusUi(st) {
+  socdLiveEnabled = !!(st && st.enabled);
+  $("socdLiveToggle").checked = socdLiveEnabled;
+  const pill = $("socdStatusPill");
+  if (!pill) return;
+  if (st && st.killTriggered) {
+    pill.className = "pill warn";
+    pill.textContent = "Killed (Ctrl+Alt+Pause)";
+  } else if (socdLiveEnabled) {
+    const n = (st.activePairs || []).length;
+    pill.className = "pill ok";
+    pill.textContent = `ACTIVE · ${n} pair${n === 1 ? "" : "s"}`;
+  } else if (st && st.supported === false) {
+    pill.className = "pill warn";
+    pill.textContent = "Windows only";
+  } else {
+    pill.className = "pill local";
+    pill.textContent = "OFF";
+  }
+  if (st && typeof st.keepInBackground === "boolean" && $("socdKeepInBg")) {
+    $("socdKeepInBg").checked = st.keepInBackground;
+  }
+  if (st && typeof st.closeBehavior === "string" && $("optCloseBehavior")) {
+    $("optCloseBehavior").value = ["ask", "tray", "quit"].includes(st.closeBehavior) ? st.closeBehavior : "ask";
+  }
+  if (st && typeof st.startWithWindows === "boolean" && $("socdStartWithWin")) {
+    $("socdStartWithWin").checked = st.startWithWindows;
+  }
+  if (st && st.autostartAvailable === false && $("socdStartWithWin")) {
+    $("socdStartWithWin").title = "Requires peripheroo.exe — use Export AHK v2 for standalone startup";
+  }
+  if (socdLiveEnabled && !socdPollTimer && typeof setInterval === "function") {
+    socdPollTimer = setInterval(() => {
+      api("/api/socd/status", "GET").then(r => {
+        if (!r || !r.ok) return;
+        const wasOn = socdLiveEnabled;
+        setSocdStatusUi(r);
+        if (wasOn && !r.enabled && r.killTriggered) toast("SOCD disabled via Ctrl+Alt+Pause");
+      }).catch(() => {});
+    }, 2000);
+  } else if (!socdLiveEnabled && socdPollTimer) {
+    clearInterval(socdPollTimer);
+    socdPollTimer = null;
+  }
+}
+
+async function applySocdLive(enabled) {
+  const pairs = getSocdPairs();
+  if (enabled) {
+    const active = pairs.filter(p => p.enabled);
+    if (!active.length) {
+      setSocdStatusUi({ enabled: false });
+      toast("Add or enable at least one SOCD pair first (e.g. + WASD)");
+      return false;
+    }
+    const err = validateSocdPairsClient(pairs);
+    if (err) {
+      setSocdStatusUi({ enabled: false });
+      toast(err);
+      return false;
+    }
+  }
+  if (location.search.indexOf("sim=1") !== -1) {
+    setSocdStatusUi({ supported: true, enabled, activePairs: enabled ? pairs.filter(p => p.enabled) : [] });
+    toast(enabled ? "SOCD enabled (simulated)" : "SOCD disabled (simulated)");
+    return true;
+  }
+  try {
+    const r = await api("/api/socd/apply", "POST", { enabled, pairs });
+    if (!r.ok) throw new Error(r.error);
+    setSocdStatusUi(r);
+    toast(r.enabled ? `Universal SOCD ACTIVE (${r.activePairs.length} pair${r.activePairs.length === 1 ? "" : "s"})` : "Universal SOCD stopped");
+    log(`socd <- enabled=${r.enabled} pairs=${(r.activePairs || []).length}`, "ok");
+    return true;
+  } catch (e) {
+    setSocdStatusUi({ enabled: false });
+    toast(`SOCD error: ${e.message || e}`);
+    log(`socd error: ${e.message || e}`, "err");
+    return false;
+  }
+}
+
+function buildAhkV2Fallback(pairs) {
+  const active = pairs.filter(p => p.enabled);
+  const lines = [
+    "; Peripheroo — Universal Null Movement / SOCD Script (AutoHotkey v2)",
+    "; Inspired by https://github.com/Qiasfah/Null-Movement-Script",
+    "; Emergency exit: Ctrl+Alt+Pause",
+    "",
+    "#Requires AutoHotkey v2",
+    "#SingleInstance force",
+    "#MaxThreads 1",
+    "#MaxThreadsBuffer 1",
+    "Persistent true",
+    "ListLines False",
+    "KeyHistory 0",
+    'ProcessSetPriority "High"',
+    "A_MaxHotkeysPerInterval := 99000000",
+    "A_HotkeyInterval := 0",
+    "",
+    "^!Pause::ExitApp",
+    "",
+  ];
+  active.forEach((p, i) => {
+    const aSc = SOCD_SCANCODES[p.a.toUpperCase()], bSc = SOCD_SCANCODES[p.b.toUpperCase()];
+    if (!aSc || !bSc) return;
+    const va = "p" + i + "_a", vb = "p" + i + "_b";
+    lines.push(`; Pair ${i + 1}: ${p.a} (${aSc}) <-> ${p.b} (${bSc}) [mode: ${p.mode}]`);
+    lines.push(`global ${va}_held := 0, ${vb}_held := 0, ${va}_out := 0, ${vb}_out := 0`);
+    if (p.mode === "neutral") {
+      lines.push(`*$${aSc}::\n{\n    global\n    ${va}_held := 1\n    if ${vb}_held {\n        if ${vb}_out {\n            ${vb}_out := 0\n            SendInput "{Blind}{${bSc} up}"\n        }\n    } else if !${va}_out {\n        ${va}_out := 1\n        SendInput "{Blind}{${aSc} down}"\n    }\n}`);
+      lines.push(`*$${aSc} up::\n{\n    global\n    ${va}_held := 0\n    if ${va}_out {\n        ${va}_out := 0\n        SendInput "{Blind}{${aSc} up}"\n    }\n    if ${vb}_held && !${vb}_out {\n        ${vb}_out := 1\n        SendInput "{Blind}{${bSc} down}"\n    }\n}`);
+      lines.push(`*$${bSc}::\n{\n    global\n    ${vb}_held := 1\n    if ${va}_held {\n        if ${va}_out {\n            ${va}_out := 0\n            SendInput "{Blind}{${aSc} up}"\n        }\n    } else if !${vb}_out {\n        ${vb}_out := 1\n        SendInput "{Blind}{${bSc} down}"\n    }\n}`);
+      lines.push(`*$${bSc} up::\n{\n    global\n    ${vb}_held := 0\n    if ${vb}_out {\n        ${vb}_out := 0\n        SendInput "{Blind}{${bSc} up}"\n    }\n    if ${va}_held && !${va}_out {\n        ${va}_out := 1\n        SendInput "{Blind}{${aSc} down}"\n    }\n}\n`);
+    } else if (p.mode === "a") {
+      lines.push(`*$${aSc}::\n{\n    global\n    ${va}_held := 1\n    if ${vb}_out {\n        ${vb}_out := 0\n        SendInput "{Blind}{${bSc} up}"\n    }\n    ${va}_out := 1\n    SendInput "{Blind}{${aSc} down}"\n}`);
+      lines.push(`*$${aSc} up::\n{\n    global\n    ${va}_held := 0\n    if ${va}_out {\n        ${va}_out := 0\n        SendInput "{Blind}{${aSc} up}"\n    }\n    if ${vb}_held && !${vb}_out {\n        ${vb}_out := 1\n        SendInput "{Blind}{${bSc} down}"\n    }\n}`);
+      lines.push(`*$${bSc}::\n{\n    global\n    ${vb}_held := 1\n    if !${va}_held && !${vb}_out {\n        ${vb}_out := 1\n        SendInput "{Blind}{${bSc} down}"\n    }\n}`);
+      lines.push(`*$${bSc} up::\n{\n    global\n    ${vb}_held := 0\n    if ${vb}_out {\n        ${vb}_out := 0\n        SendInput "{Blind}{${bSc} up}"\n    }\n}\n`);
+    } else if (p.mode === "b") {
+      lines.push(`*$${aSc}::\n{\n    global\n    ${va}_held := 1\n    if !${vb}_held && !${va}_out {\n        ${va}_out := 1\n        SendInput "{Blind}{${aSc} down}"\n    }\n}`);
+      lines.push(`*$${aSc} up::\n{\n    global\n    ${va}_held := 0\n    if ${va}_out {\n        ${va}_out := 0\n        SendInput "{Blind}{${aSc} up}"\n    }\n}`);
+      lines.push(`*$${bSc}::\n{\n    global\n    ${vb}_held := 1\n    if ${va}_out {\n        ${va}_out := 0\n        SendInput "{Blind}{${aSc} up}"\n    }\n    ${vb}_out := 1\n    SendInput "{Blind}{${bSc} down}"\n}`);
+      lines.push(`*$${bSc} up::\n{\n    global\n    ${vb}_held := 0\n    if ${vb}_out {\n        ${vb}_out := 0\n        SendInput "{Blind}{${bSc} up}"\n    }\n    if ${va}_held && !${va}_out {\n        ${va}_out := 1\n        SendInput "{Blind}{${aSc} down}"\n    }\n}\n`);
+    } else {
+      lines.push(`*$${aSc}::\n{\n    global\n    ${va}_held := 1\n    if ${vb}_out {\n        ${vb}_out := 0\n        SendInput "{Blind}{${bSc} up}"\n    }\n    ${va}_out := 1\n    SendInput "{Blind}{${aSc} down}"\n}`);
+      lines.push(`*$${aSc} up::\n{\n    global\n    ${va}_held := 0\n    if ${va}_out {\n        ${va}_out := 0\n        SendInput "{Blind}{${aSc} up}"\n    }\n    if ${vb}_held && !${vb}_out {\n        ${vb}_out := 1\n        SendInput "{Blind}{${bSc} down}"\n    }\n}`);
+      lines.push(`*$${bSc}::\n{\n    global\n    ${vb}_held := 1\n    if ${va}_out {\n        ${va}_out := 0\n        SendInput "{Blind}{${aSc} up}"\n    }\n    ${vb}_out := 1\n    SendInput "{Blind}{${bSc} down}"\n}`);
+      lines.push(`*$${bSc} up::\n{\n    global\n    ${vb}_held := 0\n    if ${vb}_out {\n        ${vb}_out := 0\n        SendInput "{Blind}{${bSc} up}"\n    }\n    if ${va}_held && !${va}_out {\n        ${va}_out := 1\n        SendInput "{Blind}{${aSc} down}"\n    }\n}\n`);
+    }
+  });
+  return lines.join("\n") + "\n";
+}
+
+function addSocdPairs(list) {
+  let added = 0;
+  for (const [a, b, mode] of list) {
+    const exists = seniorKeys.some(s => s.type === "SOCD" && ((s.a === a && s.b === b) || (s.a === b && s.b === a)));
+    if (exists) continue;
+    const err = validateSocdPairsClient([...getSocdPairs(), { a, b, mode: mode || "last", enabled: true }]);
+    if (err) { toast(err); continue; }
+    seniorKeys.push({ type: "SOCD", a, b, mode: mode || "last", enabled: true });
+    added++;
+  }
+  if (added) {
+    saveLS("pr_senior", seniorKeys);
+    renderSeniorList();
+    toast(`Added ${added} SOCD pair${added === 1 ? "" : "s"}`);
+    if (socdLiveEnabled) applySocdLive(true);
+  } else {
+    toast("Those SOCD pairs are already in your list");
+  }
+}
+
 function initSeniorStudio() {
   const opts = ALL_KEYS.map(k => `<option value="${escHtml(k.l)}">${escHtml(k.l)}</option>`).join("");
-  ["dksKey", "mtKey", "tglKey", "socdA", "socdB"].forEach(id => { $(id).innerHTML = opts; });
+  const socdOpts = opts + SOCD_EXTRA_KEYS.map(l => `<option value="${escHtml(l)}">${escHtml(l)}</option>`).join("");
+  ["dksKey", "mtKey", "tglKey"].forEach(id => { $(id).innerHTML = opts; });
+  ["socdA", "socdB"].forEach(id => { $(id).innerHTML = socdOpts; });
   $("dksKey").value = "W"; $("socdA").value = "A"; $("socdB").value = "D";
   const grid = $("dksGrid"); grid.innerHTML = `<div></div><div class="dks-stage-hd">Down 1</div><div class="dks-stage-hd">Bottom</div><div class="dks-stage-hd">Up 1</div><div class="dks-stage-hd">Top</div>`;
   for (let r = 0; r < 4; r++) {
@@ -4214,15 +4516,79 @@ function initSeniorStudio() {
       $("seniorMtPanel").classList.toggle("hidden", seniorType !== "MT");
       $("seniorTglPanel").classList.toggle("hidden", seniorType !== "TGL");
       $("seniorSocdPanel").classList.toggle("hidden", seniorType !== "SOCD");
+      const badge = $("seniorTabBadge");
+      if (badge) {
+        if (seniorType === "SOCD") { badge.className = "pill ok"; badge.textContent = "Universal OS Engine · Live"; }
+        else { badge.className = "pill local"; badge.textContent = "Local preset · protocol pending"; }
+      }
+      $("seniorAddBtn").textContent = seniorType === "SOCD" ? "Add SOCD pair" : "Save Senior Key preset";
     };
   });
+  $("socdLiveToggle").onchange = () => { applySocdLive($("socdLiveToggle").checked); };
+  $("socdKeepInBg").onchange = async () => {
+    const keepInBackground = $("socdKeepInBg").checked;
+    if (location.search.indexOf("sim=1") !== -1) { toast(`Keep in tray: ${keepInBackground ? "ON" : "OFF"} (simulated)`); return; }
+    try {
+      const r = await api("/api/socd/preferences", "POST", { keepInBackground });
+      if (!r.ok) throw new Error(r.error);
+      setSocdStatusUi(r);
+      toast(keepInBackground ? "Closing window keeps SOCD running in tray" : "Closing window will quit Peripheroo");
+    } catch (e) { $("socdKeepInBg").checked = !keepInBackground; toast(`Preference error: ${e.message || e}`); }
+  };
+  $("socdStartWithWin").onchange = async () => {
+    const startWithWindows = $("socdStartWithWin").checked;
+    if (location.search.indexOf("sim=1") !== -1) { toast(`Start with Windows: ${startWithWindows ? "ON" : "OFF"} (simulated)`); return; }
+    try {
+      const r = await api("/api/socd/preferences", "POST", { startWithWindows });
+      if (!r.ok) throw new Error(r.error);
+      setSocdStatusUi(r);
+      toast(startWithWindows ? "Snap Tap will start silently in tray on Windows logon" : "Removed Peripheroo SOCD from Windows startup");
+    } catch (e) { $("socdStartWithWin").checked = !startWithWindows; toast(`Startup error: ${e.message || e}`); }
+  };
+  $("socdPresetAD").onclick = () => addSocdPairs([["A", "D", "last"]]);
+  $("socdPresetWS").onclick = () => addSocdPairs([["W", "S", "last"]]);
+  $("socdPresetWASD").onclick = () => addSocdPairs([["A", "D", "last"], ["W", "S", "last"]]);
+  $("socdPresetArrows").onclick = () => addSocdPairs([["LEFT", "RIGHT", "last"], ["UP", "DOWN", "last"]]);
+  $("socdExportAhkBtn").onclick = async () => {
+    const pairs = getSocdPairs();
+    if (!pairs.some(p => p.enabled)) { toast("Add at least one enabled SOCD pair first"); return; }
+    let script = null;
+    if (location.search.indexOf("sim=1") === -1) {
+      try {
+        const r = await api("/api/socd/export-ahk", "POST", { pairs });
+        if (r && r.ok) script = r.script;
+      } catch {}
+    }
+    if (!script) script = buildAhkV2Fallback(pairs);
+    download("peripheroo-null-movement.ahk", script, "text/plain");
+    toast("Exported AutoHotkey v2 Null-Movement script");
+  };
   $("seniorAddBtn").onclick = () => {
     if (seniorType === "DKS") seniorKeys.push({ type: "DKS", key: $("dksKey").value, points: [+$("dksV1").value, +$("dksV2").value, +$("dksV3").value, +$("dksV4").value], matrix: dksMatrix.map(r => [...r]) });
     else if (seniorType === "MT") seniorKeys.push({ type: "MT", key: $("mtKey").value, tap: $("mtTap").value, hold: $("mtHold").value, ms: +$("mtDelay").value });
     else if (seniorType === "TGL") seniorKeys.push({ type: "TGL", key: $("tglKey").value, out: $("tglOut").value, ms: +$("tglDelay").value });
-    else seniorKeys.push({ type: "SOCD", a: $("socdA").value, b: $("socdB").value, mode: $("socdMode").value });
-    saveLS("pr_senior", seniorKeys); renderSeniorList(); toast(`Saved ${seniorType} preset locally`);
+    else {
+      const a = $("socdA").value, b = $("socdB").value, mode = $("socdMode").value;
+      const err = validateSocdPairsClient([...getSocdPairs(), { a, b, mode, enabled: true }]);
+      if (err) { toast(err); return; }
+      seniorKeys.push({ type: "SOCD", a, b, mode, enabled: true });
+      if (socdLiveEnabled) applySocdLive(true);
+    }
+    saveLS("pr_senior", seniorKeys); renderSeniorList(); toast(seniorType === "SOCD" ? "Added SOCD pair" : `Saved ${seniorType} preset locally`);
   };
+  if (location.search.indexOf("sim=1") === -1) {
+    api("/api/socd/status", "GET").then(r => {
+      if (!r || !r.ok) return;
+      if (!seniorKeys.some(s => s.type === "SOCD") && Array.isArray(r.savedPairs) && r.savedPairs.length) {
+        for (const p of r.savedPairs) {
+          seniorKeys.push({ type: "SOCD", a: String(p.a), b: String(p.b), mode: p.mode || "last", enabled: p.enabled !== false });
+        }
+        saveLS("pr_senior", seniorKeys);
+        renderSeniorList();
+      }
+      setSocdStatusUi(r);
+    }).catch(() => {});
+  }
   renderSeniorList();
 }
 function renderSeniorList() {
@@ -4233,10 +4599,39 @@ function renderSeniorList() {
       : s.type === "MT" ? `${s.key}: tap ${s.tap} / hold ${s.hold} (${s.ms}ms)`
       : s.type === "TGL" ? `${s.key} → ${s.out} (${s.ms}ms)`
       : `${s.a} ↔ ${s.b} (${s.mode})`;
-    const row = document.createElement("div"); row.className = "list-row";
-    row.innerHTML = `<span class="pill local">${escHtml(s.type)}</span><div class="meta"><b>${escHtml(desc)}</b></div>`;
+    const row = document.createElement("div"); row.className = "list-row" + (s.type === "SOCD" && s.enabled !== false && socdLiveEnabled ? " active" : "");
+    row.innerHTML = `<span class="pill ${s.type === "SOCD" && s.enabled !== false ? "ok" : "local"}">${escHtml(s.type)}</span><div class="meta"><b>${escHtml(desc)}</b></div>`;
+    if (s.type === "SOCD") {
+      const tog = document.createElement("input");
+      tog.type = "checkbox";
+      tog.checked = s.enabled !== false;
+      tog.title = "Enable / disable this SOCD pair";
+      tog.onchange = () => {
+        if (tog.checked) {
+          const test = getSocdPairs();
+          const idx = seniorKeys.slice(0, i + 1).filter(x => x.type === "SOCD").length - 1;
+          if (test[idx]) test[idx].enabled = true;
+          const err = validateSocdPairsClient(test);
+          if (err) { tog.checked = false; toast(err); return; }
+        }
+        s.enabled = tog.checked;
+        saveLS("pr_senior", seniorKeys);
+        renderSeniorList();
+        if (socdLiveEnabled) applySocdLive(true);
+      };
+      row.appendChild(tog);
+    }
     const del = document.createElement("button"); del.className = "btn sm ghost"; del.textContent = "×";
-    del.onclick = () => { seniorKeys.splice(i, 1); saveLS("pr_senior", seniorKeys); renderSeniorList(); };
+    del.onclick = () => {
+      const wasSocd = s.type === "SOCD";
+      seniorKeys.splice(i, 1);
+      saveLS("pr_senior", seniorKeys);
+      renderSeniorList();
+      if (wasSocd && socdLiveEnabled) {
+        if (getSocdPairs().some(p => p.enabled)) applySocdLive(true);
+        else applySocdLive(false);
+      }
+    };
     row.appendChild(del); box.appendChild(row);
   });
 }
@@ -4628,7 +5023,7 @@ function initMouseHub() {
   document.querySelectorAll("[data-mtab]").forEach(b => {
     b.onclick = () => {
       document.querySelectorAll("[data-mtab]").forEach(x => x.classList.toggle("active", x === b));
-      ["perf", "buttons", "light"].forEach(t => $(`mtab-${t}`).classList.toggle("hidden", t !== b.dataset.mtab));
+      ["perf", "buttons", "light", "hz"].forEach(t => $(`mtab-${t}`).classList.toggle("hidden", t !== b.dataset.mtab));
     };
   });
   $("mPoll").onchange = () => { mouseState.poll = +$("mPoll").value; markMouseDirty(true); };
@@ -5403,6 +5798,126 @@ function applyNativeBranding() {
 }
 
 // ---------------------------------------------------------------------------
+// Universal Hz Tester (Keyboard · Mouse · Gamepad)
+// ---------------------------------------------------------------------------
+function createHzMeter(prefix, { w = 600, h = 120, maxSamples = 60 } = {}) {
+  const m = {
+    active: false, lastTs: null, samples: [], peak: 0, minDt: Infinity, count: 0,
+    pushTs(ts) {
+      if (!m.active || !Number.isFinite(ts)) return;
+      if (m.lastTs == null) { m.lastTs = ts; return; }
+      const dt = ts - m.lastTs;
+      if (dt <= 0.05) return; // coalesce duplicate timestamps
+      m.lastTs = ts;
+      if (dt > 500) { m.paint(); return; } // ignore idle pause
+      const hz = Math.min(8000, 1000 / dt);
+      m.samples.push(hz);
+      if (m.samples.length > maxSamples) m.samples.shift();
+      m.peak = Math.max(m.peak, hz);
+      m.minDt = Math.min(m.minDt, dt);
+      m.count++;
+      m.paint();
+    },
+    reset() {
+      m.lastTs = null; m.samples = []; m.peak = 0; m.minDt = Infinity; m.count = 0;
+      m.paint();
+    },
+    paint() {
+      const cur = m.samples.length ? m.samples[m.samples.length - 1] : null;
+      const avg = m.samples.length ? m.samples.reduce((a, b) => a + b, 0) / m.samples.length : null;
+      const set = (suf, txt) => { const el = $(prefix + suf); if (el) el.textContent = txt; };
+      set("Cur", cur != null ? `${Math.round(cur)} Hz` : "— Hz");
+      set("Avg", avg != null ? `${Math.round(avg)} Hz` : "— Hz");
+      set("Peak", m.peak > 0 ? `${Math.round(m.peak)} Hz` : "— Hz");
+      set("MinDt", Number.isFinite(m.minDt) ? `${m.minDt.toFixed(2)} ms` : "— ms");
+      set("Count", String(m.count));
+      const pill = $(prefix + "Status");
+      if (pill) { pill.className = "pill " + (m.active ? "ok" : "local"); pill.textContent = m.active ? "Measuring" : "Idle"; }
+      const chart = $(prefix + "Chart");
+      if (chart) {
+        const cap = Math.max(125, m.peak * 1.15);
+        const bw = w / maxSamples;
+        let svg = "";
+        for (let i = 0; i < m.samples.length; i++) {
+          const val = m.samples[i];
+          const bh = Math.max(2, (val / cap) * (h - 14));
+          const x = ((maxSamples - m.samples.length + i) * bw).toFixed(1);
+          const y = (h - bh - 4).toFixed(1);
+          svg += `<rect x="${x}" y="${y}" width="${Math.max(1.5, bw - 1.5).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="var(--accent)" opacity="0.85"/>`;
+        }
+        chart.innerHTML = svg;
+      }
+    },
+  };
+  return m;
+}
+
+const kbHz = createHzMeter("kbHz");
+const mouseHz = createHzMeter("mouseHz");
+const gpHz = createHzMeter("gpHz", { w: 300, h: 76, maxSamples: 40 });
+let gpHzTimer = null, gpHzLastStamp = null;
+
+function initHzTesters() {
+  const wireBtn = (m, toggleId, resetId, activeLbl, idleLbl, onToggle) => {
+    const t = $(toggleId), r = $(resetId);
+    if (t) t.onclick = () => {
+      m.active = !m.active; m.lastTs = null;
+      t.textContent = m.active ? activeLbl : idleLbl;
+      if (onToggle) onToggle(m.active);
+      m.paint();
+    };
+    if (r) r.onclick = () => m.reset();
+    m.paint();
+  };
+
+  wireBtn(kbHz, "kbHzToggle", "kbHzReset", "Stop test", "Start test");
+  wireBtn(mouseHz, "mouseHzToggle", "mouseHzReset", "Stop test", "Start test", on => {
+    const pad = $("mouseHzPad");
+    if (pad) pad.style.borderColor = on ? "var(--accent)" : "";
+  });
+  wireBtn(gpHz, "gpHzToggle", "gpHzReset", "Stop", "Start", on => {
+    if (on && !gpHzTimer && typeof setInterval === "function") {
+      gpHzLastStamp = null;
+      gpHzTimer = setInterval(() => {
+        if (!gpHz.active) return;
+        const pad = gpActivePad();
+        if (!pad || !Number.isFinite(pad.timestamp)) return;
+        if (pad.timestamp !== gpHzLastStamp) {
+          gpHzLastStamp = pad.timestamp;
+          gpHz.pushTs(pad.timestamp);
+        }
+      }, 1);
+    } else if (!on && gpHzTimer) {
+      clearInterval(gpHzTimer);
+      gpHzTimer = null;
+    }
+  });
+
+  document.addEventListener("keydown", e => {
+    if (kbHz.active && !e.repeat) kbHz.pushTs(e.timeStamp || performance.now());
+  });
+  document.addEventListener("keyup", e => {
+    if (kbHz.active) kbHz.pushTs(e.timeStamp || performance.now());
+  });
+
+  const pad = $("mouseHzPad");
+  if (pad) {
+    const onMove = e => {
+      if (!mouseHz.active) return;
+      const list = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : null;
+      if (list && list.length) {
+        for (const ev of list) mouseHz.pushTs(ev.timeStamp || performance.now());
+      } else {
+        mouseHz.pushTs(e.timeStamp || performance.now());
+      }
+    };
+    pad.addEventListener("pointerrawupdate", onMove);
+    pad.addEventListener("pointermove", onMove);
+    pad.addEventListener("mousemove", onMove);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 (function boot() {
@@ -5427,6 +5942,17 @@ function applyNativeBranding() {
   initMacroStudio();
   initMouseHub();
   initGamepadHub();
+  initHzTesters();
+  $("optCloseBehavior").onchange = async () => {
+    const closeBehavior = $("optCloseBehavior").value;
+    if (location.search.indexOf("sim=1") !== -1) { toast(`Close behavior: ${closeBehavior} (simulated)`); return; }
+    try {
+      const r = await api("/api/socd/preferences", "POST", { closeBehavior });
+      if (!r.ok) throw new Error(r.error);
+      setSocdStatusUi(r);
+      toast(`Close behavior saved: ${closeBehavior}`);
+    } catch (e) { toast(`Preference error: ${e.message || e}`); }
+  };
   gpLoop();
   state.mode = $("mode").value;
   finalizeBulkHint();

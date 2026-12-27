@@ -4,23 +4,26 @@
 //! backend and UI inside a system WebView2 window (via `tao` + `wry`).
 
 use anyhow::{Context, Result};
+use eyooso_web::SocdService;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoop},
+    event_loop::{ControlFlow, EventLoopBuilder},
     window::{Icon, WindowBuilder},
 };
 use tokio::sync::oneshot;
 use wry::{WebContext, WebViewBuilder};
 
+mod tray;
+
 const PREFERRED_PORTS: [u16; 5] = [3031, 3032, 3033, 3034, 3035];
-const APP_TITLE: &str = "Peripheroo v1.0.0 — Peripheral Hub";
+const APP_TITLE: &str = "Peripheroo v1.1.0 — Peripheral Hub";
 
 /// Runs before any page script so the UI immediately detects the native host
 /// and applies the saved dark theme before first paint (avoiding light flash).
@@ -116,6 +119,35 @@ mod win32 {
             };
         unsafe {
             MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), flags);
+        }
+    }
+
+    /// Returns `Some(true)` = Tray, `Some(false)` = Quit, `None` = Cancel.
+    pub fn ask_close_behavior() -> Option<bool> {
+        const MB_YESNOCANCEL: u32 = 0x0000_0003;
+        const MB_ICONQUESTION: u32 = 0x0000_0020;
+        const IDYES: i32 = 6;
+        const IDNO: i32 = 7;
+        let t = to_wide("Peripheroo — Close Window");
+        let m = to_wide(
+            "Keep Peripheroo running in the background (system tray) when you close the window?\n\n\
+             • Yes — Minimize to system tray\n\
+             • No — Quit Peripheroo completely\n\
+             • Cancel — Keep window open\n\n\
+             You can change this choice anytime in Settings.",
+        );
+        let rc = unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                m.as_ptr(),
+                t.as_ptr(),
+                MB_YESNOCANCEL | MB_ICONQUESTION,
+            )
+        };
+        match rc {
+            IDYES => Some(true),
+            IDNO => Some(false),
+            _ => None,
         }
     }
 }
@@ -265,7 +297,7 @@ struct ServerHandle {
     done_rx: mpsc::Receiver<()>,
 }
 
-fn start_embedded_server() -> Result<ServerHandle> {
+fn start_embedded_server(socd_svc: Arc<SocdService>) -> Result<ServerHandle> {
     let (tx, rx) = mpsc::channel::<Result<(String, String)>>();
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
     let (done_tx, done_rx) = mpsc::channel::<()>();
@@ -321,7 +353,7 @@ fn start_embedded_server() -> Result<ServerHandle> {
                 let origin = format!("http://{addr}");
                 let url = format!("{origin}/");
                 let _ = tx.send(Ok((origin, url)));
-                if let Err(e) = eyooso_web::serve_listener_with_shutdown(listener, async move {
+                if let Err(e) = eyooso_web::serve_listener_with_socd(listener, socd_svc, async move {
                     let _ = shutdown_rx.await;
                 })
                 .await
@@ -343,29 +375,48 @@ fn start_embedded_server() -> Result<ServerHandle> {
 }
 
 fn run() -> Result<()> {
+    let start_in_background = std::env::args().any(|a| a == "--background");
+
     #[cfg(target_os = "windows")]
     let _instance = match win32::acquire_single_instance() {
         Some(guard) => guard,
         None => {
-            win32::message_box(
-                "Peripheroo",
-                "Peripheroo is already running.\nCheck the taskbar for the open window.",
-                false,
-            );
+            if !start_in_background && !tray::imp::notify_existing_instance() {
+                win32::message_box(
+                    "Peripheroo",
+                    "Peripheroo is already running.\nCheck the system tray or taskbar.",
+                    false,
+                );
+            }
             return Ok(());
         }
     };
 
-    let server = start_embedded_server()?;
+    let socd_svc = Arc::new(SocdService::new());
+    if start_in_background {
+        if let Err(e) = socd_svc.enable_saved() {
+            log_error(&format!("background SOCD startup failed: {e:#}"));
+        }
+    }
 
-    let event_loop = EventLoop::new();
+    let server = start_embedded_server(Arc::clone(&socd_svc))?;
+
+    #[cfg(target_os = "windows")]
+    let event_loop = EventLoopBuilder::<tray::imp::TrayEvent>::with_user_event().build();
+    #[cfg(not(target_os = "windows"))]
+    let event_loop = EventLoopBuilder::<()>::with_user_event().build();
+
     let window = WindowBuilder::new()
         .with_title(APP_TITLE)
         .with_inner_size(LogicalSize::new(1380.0, 860.0))
         .with_min_inner_size(LogicalSize::new(920.0, 640.0))
+        .with_visible(!start_in_background)
         .with_window_icon(build_app_icon())
         .build(&event_loop)
         .context("create Peripheroo window")?;
+
+    #[cfg(target_os = "windows")]
+    let tray = tray::imp::TrayHandle::start(event_loop.create_proxy(), Arc::clone(&socd_svc));
 
     let nav_origin = server.origin.clone();
     let dl_origin = server.origin.clone();
@@ -404,21 +455,103 @@ fn run() -> Result<()> {
 
     let mut shutdown_tx = Some(server.shutdown_tx);
     let mut done_rx = Some(server.done_rx);
+    #[cfg(target_os = "windows")]
+    let mut tray = tray;
+    let mut shown_tray_tip = false;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } = event
-        {
-            if let Some(tx) = shutdown_tx.take() {
-                let _ = tx.send(());
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                #[cfg(target_os = "windows")]
+                {
+                    use eyooso_web::CloseBehavior;
+                    if tray.is_some() {
+                        let hide_to_tray = match socd_svc.close_behavior() {
+                            CloseBehavior::Tray => true,
+                            CloseBehavior::Quit => false,
+                            CloseBehavior::Ask => match win32::ask_close_behavior() {
+                                Some(true) => {
+                                    let _ = socd_svc.set_preferences(
+                                        Some(true),
+                                        None,
+                                        Some(CloseBehavior::Tray),
+                                    );
+                                    true
+                                }
+                                Some(false) => {
+                                    let _ = socd_svc.set_preferences(
+                                        Some(false),
+                                        None,
+                                        Some(CloseBehavior::Quit),
+                                    );
+                                    false
+                                }
+                                None => return,
+                            },
+                        };
+                        if hide_to_tray {
+                            window.set_visible(false);
+                            if let Some(t) = tray.as_ref() {
+                                if !shown_tray_tip {
+                                    shown_tray_tip = true;
+                                    let msg = if socd_svc.status().enabled {
+                                        "Minimized to system tray — Snap Tap (SOCD) stays active. Right-click the tray icon to toggle or quit."
+                                    } else {
+                                        "Minimized to system tray. Click the tray icon to reopen or right-click to quit."
+                                    };
+                                    t.show_balloon("Peripheroo", msg);
+                                } else {
+                                    t.update_tooltip();
+                                }
+                            }
+                            return;
+                        }
+                    }
+                }
+                let _ = socd_svc.stop();
+                #[cfg(target_os = "windows")]
+                drop(tray.take());
+                if let Some(tx) = shutdown_tx.take() {
+                    let _ = tx.send(());
+                }
+                if let Some(rx) = done_rx.take() {
+                    let _ = rx.recv_timeout(Duration::from_millis(500));
+                }
+                *control_flow = ControlFlow::Exit;
             }
-            if let Some(rx) = done_rx.take() {
-                let _ = rx.recv_timeout(Duration::from_millis(500));
-            }
-            *control_flow = ControlFlow::Exit;
+            #[cfg(target_os = "windows")]
+            Event::UserEvent(tray_ev) => match tray_ev {
+                tray::imp::TrayEvent::ShowWindow => {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                }
+                tray::imp::TrayEvent::ToggleSocd => {
+                    if let Err(e) = socd_svc.toggle_saved() {
+                        if let Some(t) = tray.as_ref() {
+                            t.show_balloon("Peripheroo SOCD", &format!("{e:#}"));
+                        }
+                    } else if let Some(t) = tray.as_ref() {
+                        t.update_tooltip();
+                    }
+                }
+                tray::imp::TrayEvent::Quit => {
+                    let _ = socd_svc.stop();
+                    drop(tray.take());
+                    if let Some(tx) = shutdown_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    if let Some(rx) = done_rx.take() {
+                        let _ = rx.recv_timeout(Duration::from_millis(500));
+                    }
+                    *control_flow = ControlFlow::Exit;
+                }
+            },
+            _ => {}
         }
     });
 }

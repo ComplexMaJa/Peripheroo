@@ -1,6 +1,6 @@
 {
   "name": "eyooso-page-test",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Offline DOM harness for crates/eyooso-web/static/index.html — boots the real page script against the real markup with a virtual keyboard and asserts the UI + session engine behavior.",

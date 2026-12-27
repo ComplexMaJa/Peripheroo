@@ -468,6 +468,34 @@ const harness = `
         $("lightStatusPill").textContent === "Live preview · local preset",
         $("lightStatusPill").textContent);
 
+  // 10 — universal SOCD (Null Movement) UI, validation & AHK v2 export
+  seniorKeys.length = 0;
+  addSocdPairs([["A", "D", "last"], ["W", "S", "last"]]);
+  const socdDupErr = validateSocdPairsClient([...getSocdPairs(), { a: "A", b: "Q", mode: "last", enabled: true }]);
+  const socdSelfErr = validateSocdPairsClient([{ a: "W", b: "W", mode: "last", enabled: true }]);
+  const ahkOut = buildAhkV2Fallback(getSocdPairs());
+  await applySocdLive(true);
+  const socdWasOn = socdLiveEnabled && /ACTIVE · 2 pairs/.test($("socdStatusPill").textContent);
+  await applySocdLive(false);
+  check("universal SOCD validates duplicates, exports AHK v2 scancodes, and toggles live",
+        getSocdPairs().length === 2 &&
+        socdDupErr && /already used/.test(socdDupErr) &&
+        socdSelfErr && /same key/.test(socdSelfErr) &&
+        ahkOut.includes("#Requires AutoHotkey v2") &&
+        ahkOut.includes("SC01E") && ahkOut.includes("SC020") &&
+        ahkOut.includes("SC011") && ahkOut.includes("SC01F") &&
+        ahkOut.includes("^!Pause::ExitApp") &&
+        socdWasOn && !socdLiveEnabled && $("socdStatusPill").textContent === "OFF");
+
+  // 11 — v1.1.0 Hz testers (KB, Mouse, Gamepad) & closeBehavior setting
+  mouseHz.reset();
+  mouseHz.active = true;
+  [10, 11, 12, 13, 14].forEach(ts => mouseHz.pushTs(ts));
+  mouseHz.active = false;
+  check("v1.1.0 Hz testers compute accurate 1000 Hz and exist in all 3 device menus",
+        $("kbHzToggle") && $("mouseHzToggle") && $("gpHzToggle") && $("optCloseBehavior") &&
+        $("mouseHzCur").textContent === "1000 Hz" && $("mouseHzCount").textContent === "4");
+
   return { lines, failures };
 })()
 `;

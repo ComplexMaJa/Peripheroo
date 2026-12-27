@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "eyooso-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -574,7 +574,7 @@ dependencies = [
 
 [[package]]
 name = "eyooso-hid"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "hidapi",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "eyooso-profile"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "quick-xml",
@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "eyooso-protocol"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "eyooso-hid",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "eyooso-web"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -609,6 +609,7 @@ dependencies = [
  "eyooso-protocol",
  "hex",
  "leobog-gm3",
+ "peripheroo-socd",
  "serde",
  "serde_json",
  "tokio",
@@ -1398,7 +1399,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "leobog-gm3"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "eyooso-hid",
@@ -1729,13 +1730,22 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "peripheroo-desktop"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "eyooso-web",
  "tao",
  "tokio",
  "wry",
+]
+
+[[package]]
+name = "peripheroo-socd"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
