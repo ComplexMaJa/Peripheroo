@@ -1,6 +1,6 @@
 [package]
 name = "peripheroo-desktop"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 
 [[bin]]
@@ -11,5 +11,5 @@ path = "src/main.rs"
 anyhow = "1"
 eyooso-web = { path = "../eyooso-web" }
 tao = "0.33"
-tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }
 wry = "0.51"

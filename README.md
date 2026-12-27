@@ -35,11 +35,16 @@ against static disassembly, Frida captures, and live connected devices.
   `qt_press_x10`, `qt_release_x10`).
 - `crates/eyooso-cli` — `eyooso` CLI (`list`, `device-info`, `calibrated`,
   `read-all`, `read-keys`, `read-matrix`, `set-key`, `decode`, `monitor`, …).
-- `crates/eyooso-web` — shared Axum router/assets (`eyooso_web::build_router`)
-  plus the standalone web server binary (`eyooso-web.exe` on `http://127.0.0.1:3030`).
+- `crates/eyooso-web` — shared Axum router/assets (`eyooso_web::build_router`),
+  loopback `Host`/`Origin`/`Sec-Fetch-Site` security middleware, RAII busy guards
+  (`OpGuard` / `BusyGuard`), and the standalone web server binary
+  (`eyooso-web.exe` on `http://127.0.0.1:3030`).
 - `crates/peripheroo-desktop` — native Rust desktop app (`peripheroo.exe`, built
   with `tao` + `wry` / WebView2) wrapping the exact same backend and UI in a
-  standalone window with no console or browser chrome.
+  standalone window (ports `3031..3035` with ephemeral fallback, single-instance
+  guard, `window.__PERIPHEROO_NATIVE__ = true`, startup error log/dialog at
+  `%LOCALAPPDATA%\Peripheroo\error.log`, clipboard, download/navigation guards,
+  and graceful shutdown).
 
 ## Quick start
 
@@ -108,23 +113,35 @@ Three transports (header selector):
 
 | Transport | What it does | Device access |
 |---|---|---|
-| **Server (hidapi)** | Uses `/api/{connect,init,calibrated,read-keys,set-key,set-keys,disconnect}` | `eyooso-web.exe` holds MI_02 while connected |
-| **WebHID (browser direct)** | Sends reports directly via `sendReport(id, …)` | Browser holds MI_02 (disconnect Server first) |
-| **Simulated (`?sim=1`)** | Virtual `7153_AUSXHERGB` seeded with live snapshot | none |
+| **Native / Server (hidapi)** | Uses `/api/*` loopback backend (labeled **Native (hidapi)** inside `peripheroo.exe` via `window.__PERIPHEROO_NATIVE__`, **Server (hidapi)** in browsers) | Holds keyboard `MI_02` / mouse `MI_01&Col07` while connected |
+| **WebHID (browser direct)** | Sends keyboard `0x21`/`0x07`/`0x08`/`0x09`/`0x14` reports directly via `sendReport(id, …)` | Browser holds `MI_02` (disconnect Native/Server first). Note: LEOBOG Gm3 WebHID button only probes `VID:PID`; live Gm3 tuning requires Native/Server `hidapi`. |
+| **Simulated (`?sim=1`)** | Virtual `7153_AUSXHERGB` seeded with live snapshot (actuation, RT, lighting `0x07`/`0x08`/`0x09`, sleep/Win Lock/factory reset `0x14`) | none |
 
 Features:
 
 - Exact 61-key `7153_AUSXHERGB` layout (5 rows × 15.00u, no inert 7186 keys).
-- Auto-reads all 61 keys on Connect with double-read confirmation (3rd-read
-  tie-break on stray answers; fails loudly as `unstable` on constant interference).
+- Auto-reads all 61 keys, live lighting (`0x07`/`0x08`), and sleep timers (`0x14`)
+  on Connect with double-read confirmation (3rd-read tie-break on stray answers;
+  fails loudly as `unstable` on constant interference).
 - Displays device identity badge (`7153_AUSXHERGB · V1.11.04 · 4.0mm`, tooltip with
   build date, speed, and rate).
 - Full Rapid Trigger editing: linked/separate release point, RT toggle, QT Press
   and QT Release (supports `0.0–4.0 mm`), quick presets, amber vs teal RT gauges.
+- Live RGB lighting (`0x07`, 18 modes), side light (`0x08`, 6 modes), custom
+  per-key RGB (`0x09` 8-page upload + mode `17`), sleep timers (`10–3600 s` /
+  `60–7200 s`), Win Lock, and factory reset (`0x14`) across Native/Server, WebHID,
+  and Simulated modes.
+- LEOBOG Gm3 hub (via Native/Server `hidapi`): live battery, 6 DPI stages
+  (`100–12000`, step `100`, X/Y independent), polling (`125–1000 Hz`), debounce
+  (`2–12 ms`), LOD, sleep (`1–60 min`), lossless per-mode `led_options` patching,
+  button remapping (enforces Left Click, preserves bytes `20..40` on 5-button
+  writes), and factory reset (`0x06`).
 - Shift/Ctrl multi-select, `Select WASD` / `Select all` / `Clear sel`, and single-packet
   batch matrix writes (`/api/set-keys` / `setCells`).
 - Profile **Export JSON** (v2), **Export XML** (`eyooso-profile` compatible), and
-  **Import…** (groups identical mode/values into batched matrix writes).
+  **Import…** (strictly validated; groups identical mode/values into batched matrix writes).
+- Key Config, Senior Keys (DKS/MT/TGL/SOCD), and Macros are local profile editors
+  persisted in `localStorage` (firmware write UI pending).
 - **Gamepad tester** (Web Gamepad API, no backend): 4-slot strip with live axes/buttons
   ticks, controller selector with auto-fallback on disconnect, friendly name + raw
   `VID:PID` badge, raw 7-segment button meters (`B0…Bn`) and center-origin axis meters,
@@ -136,29 +153,26 @@ Features:
 ## Testing & Build
 
 ```powershell
+cargo check --workspace --all-targets
 cargo test --workspace
 cd tools\page-test; npm install; npm test
+cd ..\..
 cargo build --release
 Copy-Item -Force target\release\eyooso.exe, target\release\eyooso-web.exe, target\release\peripheroo.exe dist\
 ```
 
-- `cargo test --workspace`: `eyooso-protocol` 19/19, `eyooso-profile` 4/4,
-  `leobog-gm3` 3/3 (26/26 total, zero warnings).
-- `tools/page-test`: `npm test` runs two offline DOM harnesses (`linkedom`):
-  - `test.mjs` — 39/39 checks covering Peripheroo branding, Light/Dark theme switching,
-    Photo/Keymap/Actuation map views, all 6 keyboard tabs, 18 KB RGB + 6 side modes,
-    LEOBOG Gm3 UI (photo, 5 hotspots, 6 DPI stages, 10 LED modes), auto-read snapshot,
-    `ESC` QT `0.0` preservation, `calibrated`, `rate`/`speed` sim writes,
-    `RCTRL (5,12)` `0x0d` write, WASD batch write, XML round-trip, WebHID report
-    normalization (incl. `0x0d`), read interference guards, and disconnect.
-  - `gamepad.test.mjs` — 54/54 checks covering the Gamepad tester with a synthetic
-    `navigator.getGamepads()` feed: 4-slot strip + mini telemetry, name/`VID:PID`
-    parsing, raw button/axis meters, stick plots, circularity bins + RMS error,
-    deadzone/curve shaping, vibration pulse/continuous/stop + missing actuator,
-    multi-pad switching + PlayStation layout swap + disconnect fallback, non-standard
-    mapping, full-disconnect cleanup, and raw JSON snapshot copy.
+- **2026-12-26 baseline (last executed)**: `cargo test --workspace` passed 26/26
+  (`eyooso-protocol` 19/19, `eyooso-profile` 4/4, `leobog-gm3` 3/3) and
+  `tools/page-test` passed 93 checks (`test.mjs` 39/39, `gamepad.test.mjs` 54/54).
+- **2026-12-27 V1.0 audit additions (pending execution)**: additional unit tests
+  were added across `eyooso-hid`, `eyooso-protocol`, `eyooso-profile`, `eyooso-cli`,
+  `leobog-gm3`, and `eyooso-web` (`lib.rs` + `mouse.rs`), and additional DOM/wire-packet
+  checks were added in `tools/page-test/test.mjs` (WebHID `0x07`/`0x08`/`0x09`/`0x14`
+  parity, native branding, `escHtml` XSS safety, mouse `led_options` mode-switching
+  & `rawButtons` handling, strict XML validation, disconnect reset). Run the commands
+  above in `d:\Code\peripheroo` before tagging a release.
 
-## Safety & Assets
+## Safety, Assets & V1.0 Release Checklist
 
 - Writes persist in NVM across power cycles; CLI and web UI read back and verify
   every written cell automatically.
@@ -171,3 +185,11 @@ Copy-Item -Force target\release\eyooso.exe, target\release\eyooso-web.exe, targe
   the vendor software (embedded via `include_bytes!` and served at
   `/assets/keyboard-7153.png` and `/assets/mouse-gm3.png`); review asset
   redistribution rights before publishing publicly if needed.
+- **Before tagging V1.0**:
+  - Run `cargo check --workspace --all-targets`, `cargo test --workspace`,
+    `npm test` in `tools/page-test`, and `cargo build --release`.
+  - Smoke-test live hardware: `peripheroo.exe` (Native mode lighting/custom/sleep/Win Lock,
+    Gm3 mode switching + button save, JSON/XML export, dark theme, single-instance) and
+    browser-direct WebHID chooser (with Native/Server disconnected).
+  - Check `git status` for stray untracked files, add a `LICENSE` file and `CHANGELOG.md`
+    if publishing publicly, and decide whether to bump all 7 crates from `0.1.0` to `1.0.0`.

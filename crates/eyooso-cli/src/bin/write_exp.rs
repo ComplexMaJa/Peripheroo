@@ -1,4 +1,5 @@
-//! One-shot write-shape experiments against the magnetic keyboard.
+//! One-shot legacy row-1 write-shape experiments against the magnetic keyboard.
+//! Superseded by the verified 6x22 matrix model in `eyooso-protocol`.
 //!
 //! 2026-10-17 update: the real write model is now known (see AGENTS.md and
 //! the lib.rs header): opener (`18 02`) and write (`18 00`) packets carry a
@@ -61,7 +62,7 @@ fn consume(dev: &OpenDevice, n: usize) -> anyhow::Result<usize> {
             Ok(0) | Err(_) => break,
             Ok(m) => {
                 got += 1;
-                println!("  rx {}", hexs(&buf[..m]));
+                println!("  rx {}", hexs(&buf[..m.min(buf.len())]));
             }
         }
     }
@@ -103,7 +104,7 @@ fn select_probe(dev: &OpenDevice, mode: u8, arg: u8) {
         match dev.read_timeout(&mut buf, 120) {
             Ok(0) | Err(_) => break,
             Ok(m) => {
-                if m >= 10 && buf[1] == 0x21 && buf[5] == 0x04 {
+                if m >= 12 && buf[1] == 0x21 && buf[5] == 0x04 {
                     println!(
                         "  mode {mode:02x} arg {arg:02x} -> fam={:02x} {:.1}/{:.1} b10={:02x} b11={:02x}",
                         buf[7],
@@ -113,7 +114,7 @@ fn select_probe(dev: &OpenDevice, mode: u8, arg: u8) {
                         buf[11]
                     );
                 } else {
-                    println!("  mode {mode:02x} arg {arg:02x} -> rx {}", hexs(&buf[..m]));
+                    println!("  mode {mode:02x} arg {arg:02x} -> rx {}", hexs(&buf[..m.min(buf.len())]));
                 }
             }
         }
@@ -162,7 +163,7 @@ fn eylike_init(dev: &OpenDevice) -> anyhow::Result<()> {
         for _ in 0..4 {
             match dev.read_timeout(&mut buf, 100) {
                 Ok(0) | Err(_) => break,
-                Ok(m) => println!("  rx {}", hexs(&buf[..m])),
+                Ok(m) => println!("  rx {}", hexs(&buf[..m.min(buf.len())])),
             }
         }
     }
@@ -184,19 +185,27 @@ fn ey_stream(dev: &OpenDevice, n: usize) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn check_mm(mm: f32) -> anyhow::Result<u8> {
+    if !(session::MM_MIN..=session::MM_MAX).contains(&mm) {
+        anyhow::bail!("mm must be {}..={} (got {mm})", session::MM_MIN, session::MM_MAX);
+    }
+    Ok(session::mm_to_x10(mm))
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 6 {
-        eprintln!("usage: write_exp <MI_02-path> <scenario> <key> <trigger_mm> <reset_mm>");
+        eprintln!("usage: write_exp <MI_02-path> <scenario> <key> <trigger_mm> <reset_mm> [all]");
         std::process::exit(2);
     }
     let path = &args[1];
     let scenario: u8 = args[2].parse()?;
     let key: u8 = args[3].parse()?;
-    let t = session::mm_to_x10(args[4].parse::<f32>()?);
-    let r = session::mm_to_x10(args[5].parse::<f32>()?);
+    let t = check_mm(args[4].parse::<f32>()?)?;
+    let r = check_mm(args[5].parse::<f32>()?)?;
 
     let dev = OpenDevice::open_path(path)?;
+    dev.set_nonblocking(false)?;
     let mut tr = Trace::default();
     if scenario < 50 {
         session::init_session(&dev, &mut tr)?;
@@ -369,7 +378,7 @@ fn main() -> anyhow::Result<()> {
                     for _ in 0..3 {
                         match dev.read_timeout(&mut buf, 10) {
                             Ok(0) | Err(_) => break,
-                            Ok(m) => println!("  [t={:.0}s] rx {}", (i as f32 * 0.028), hexs(&buf[..m])),
+                            Ok(m) => println!("  [t={:.0}s] rx {}", (i as f32 * 0.028), hexs(&buf[..m.min(buf.len())])),
                         }
                     }
                 }
@@ -390,7 +399,7 @@ fn main() -> anyhow::Result<()> {
                 match dev.read_timeout(&mut buf, 50) {
                     Ok(0) | Err(_) => {}
                     Ok(m) => {
-                        println!("  ack rx {}", hexs(&buf[..m]));
+                        println!("  ack rx {}", hexs(&buf[..m.min(buf.len())]));
                         got_ack = true;
                         break;
                     }
@@ -449,7 +458,10 @@ fn main() -> anyhow::Result<()> {
         82 => {
             // Set semantics: one write with bits {key, key+1} must update
             // both keys to the same values.
-            let k2 = key + 1;
+            let k2 = key
+                .checked_add(1)
+                .filter(|&k| 7usize + k as usize <= 63)
+                .ok_or_else(|| anyhow::anyhow!("scenario 82 key out of bounds (got {key})"))?;
             stream(&dev, 2)?;
             let mut op = magnetic_open(key);
             op[k2 as usize + 7] = 0x02;
@@ -495,6 +507,9 @@ fn main() -> anyhow::Result<()> {
             }
         }
         92 => {
+            if 7usize + key as usize >= 64 {
+                anyhow::bail!("scenario 92 key out of packet bounds (got {key})");
+            }
             // 2026-10-24 model: `18 0c` writes (t, r, f1, f2) at bytes 29..32
             // of the key-set bitmap target (byte key + 7, value 0x02 -> the
             // key's record seen by `18 05 01 <K>`). Flags 01 01 = the shape
@@ -529,6 +544,9 @@ fn main() -> anyhow::Result<()> {
             select_probe(&dev, 0x01, key);
         }
         93 => {
+            if 7usize + key as usize >= 64 {
+                anyhow::bail!("scenario 93 key out of packet bounds (got {key})");
+            }
             // Same flow with flags 00 00 (plain/fam-00 restore shape).
             stream(&dev, 2)?;
             send(&dev, &session::pkt(0x21, &[(5, 0x18), (6, 0x02), (7 + key as usize, 0x02)]))?;
@@ -559,6 +577,9 @@ fn main() -> anyhow::Result<()> {
             select_probe(&dev, 0x01, key);
         }
         94 => {
+            if 7usize + key as usize >= 64 {
+                anyhow::bail!("scenario 94 key out of packet bounds (got {key})");
+            }
             // The 0x20-bit variant: bitmap byte key + 7 = 0x20 writes the
             // key's second record (seen by `18 05 05 <K>`). App-exact shape
             // (capture W#19 opener [13]=20 alone, W#6 write with 0x20).
@@ -591,6 +612,9 @@ fn main() -> anyhow::Result<()> {
             select_probe(&dev, 0x05, key);
         }
         95 => {
+            if 7usize + key as usize >= 64 {
+                anyhow::bail!("scenario 95 key out of packet bounds (got {key})");
+            }
             // Armed-only hypothesis (2026-10-24): `18 0c` writes apply to the
             // key set armed by the opener, leaving bytes 29..32 free for the
             // four fields (bits there would collide with the fields for keys
@@ -644,6 +668,9 @@ fn main() -> anyhow::Result<()> {
             println!("  (probe writes done — 'all' reads back the board)");
         }
         97 => {
+            if 7usize + key as usize >= 64 {
+                anyhow::bail!("scenario 97 key out of packet bounds (got {key})");
+            }
             // Carrier test: arm and mark byte `key` as usual, but ALSO arm
             // and mark the known-good byte 10 (key 3) in the same packets.
             // If only key 3 changes, arming is limited to the low bytes and
@@ -678,6 +705,9 @@ fn main() -> anyhow::Result<()> {
             select_probe(&dev, 0x01, 3);
         }
         98 => {
+            if key > 34 {
+                anyhow::bail!("scenario 98 requires key <= 34 (got {key})");
+            }
             // All-arm single-mark probe: arm EVERY key-set byte (7..63) in
             // the opener, then write a plain `18 00` carrying only the bit
             // at byte 29+key with value (key-28)mm. If some key changes, its

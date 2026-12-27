@@ -117,6 +117,113 @@ const harness = `
         bottom.join(",") === "LCTRL@5,0,LWIN@5,1,LALT@5,2,SPACE@5,6,RALT@5,9,FN@5,10,MENU@5,11,RCTRL@5,12",
         bottom.join(","));
 
+  // 1b — lighting defaults, swatch sync, native branding, XSS escaping, mouse & import guards
+  check("lightSleep boots to valid option matching seconds (60)",
+        $("lightSleep").value === "60" &&
+        [...$("lightSleep").querySelectorAll("option")].some(o => o.value === $("lightSleep").value),
+        $("lightSleep").value);
+  check("rgbColor.oninput syncs matching swatch active class", (() => {
+    $("rgbColor").value = "#58c7b6";
+    $("rgbColor").oninput();
+    const hit = document.querySelector('#rgbSwatches button[data-color="#58c7b6"]');
+    const ok = !!hit && hit.classList.contains("active");
+    $("rgbColor").value = "#ff0000";
+    $("rgbColor").oninput();
+    return ok;
+  })());
+  check("lightReadBtn and system utilities start disabled before connect",
+        $("lightReadBtn").disabled && $("perfSleepApply").disabled && $("perfSleepRead").disabled &&
+        $("perfFactoryResetBtn").disabled && $("winLockToggle").disabled);
+  check("native branding switches server option label cleanly", (() => {
+    const srvOpt = $("mode").querySelector('option[value="server"]');
+    const webOk = srvOpt.textContent === "Server (hidapi)" && transports.server.label === "server driver";
+    window.__PERIPHEROO_NATIVE__ = true;
+    applyNativeBranding();
+    const natOk = srvOpt.textContent === "Native (hidapi)" && transports.server.label === "native driver";
+    delete window.__PERIPHEROO_NATIVE__;
+    applyNativeBranding();
+    return webOk && natOk && srvOpt.textContent === "Server (hidapi)";
+  })());
+  check("escHtml prevents XSS in profile library, remaps, senior keys, and macros", (() => {
+    savedProfiles = [{ name: '<img src=x onerror="1">', keys: [{ key: 1 }], created: new Date().toISOString() }];
+    renderProfileLibrary();
+    const profSafe = $("profLibrary").querySelectorAll("img").length === 0 && $("profLibrary").textContent.includes("<img");
+    savedProfiles = [];
+    renderProfileLibrary();
+
+    keyRemaps = { "2,2": { type: "app", val: '<b class="xss">calc</b>' } };
+    renderRemapList();
+    const remapSafe = $("remapList").querySelectorAll(".xss").length === 0 && $("remapList").textContent.includes("<b");
+    keyRemaps = {};
+    renderRemapList();
+
+    seniorKeys = [{ type: "MT", key: "W", tap: '<i class="xss">A</i>', hold: "B", ms: 100 }];
+    renderSeniorList();
+    const seniorSafe = $("seniorList").querySelectorAll(".xss").length === 0;
+    seniorKeys = [];
+    renderSeniorList();
+
+    macros = [{ name: '<em class="xss">M</em>', repeat: "1", steps: [{ kind: "down", key: '<u class="xss">K</u>' }] }];
+    activeMacroIdx = 0;
+    renderMacros();
+    const macroSafe = $("macroList").querySelectorAll(".xss").length === 0 && $("macroSteps").querySelectorAll(".xss").length === 0;
+    macros = structuredClone(DEFAULT_MACROS);
+    renderMacros();
+
+    return profSafe && remapSafe && seniorSafe && macroSafe;
+  })());
+  check("mouse dirty flag, led_options preservation, stage deletion & DPI clamp", (() => {
+    markMouseDirty(false);
+    $("mbAction").value = "dpi";
+    $("mbAction").onchange();
+    const dirtyOk = !$("mouseDirtyBadge").classList.contains("hidden");
+    $("mbAction").value = "left";
+    $("mbAction").onchange();
+    markMouseDirty(false);
+
+    mouseState.ledOptions = [{
+      mode_id: 3, name: "Colorful Tail", brightness: 4, speed: 7, colorful: true, flags: 7,
+      colors: ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#ffffff"],
+    }];
+    mouseState.ledMode = 0; mouseState.ledBright = 1; mouseState.ledSpeed = 2; mouseState.ledColorful = false; mouseState.ledColor = "#000000";
+    $("mLightMode").value = "3";
+    $("mLightMode").onchange();
+    const modeLoadOk = mouseState.ledMode === 3 && mouseState.ledBright === 4 && mouseState.ledSpeed === 7 &&
+      mouseState.ledColorful === true && mouseState.ledColor === "#ff0000" &&
+      $("mLightBright").value === "4" && $("mLightSpeed").value === "7" && $("mLightColor").value === "#ff0000";
+    mouseState.ledColor = "#112233";
+    const patchedOpt = buildGm3LedOptionPatch();
+    const optOk = modeLoadOk && patchedOpt.flags === 7 && patchedOpt.colors.length === 7 &&
+      patchedOpt.colors[0] === "#112233" && patchedOpt.colors[1] === "#00ff00" && patchedOpt.colors[6] === "#ffffff";
+
+    mouseState.ledOptions = [];
+    const uncachedOpt = buildGm3LedOptionPatch();
+    const uncachedOk = !("flags" in uncachedOpt) && uncachedOpt.colors[0] === "#112233";
+
+    mouseState.stages = [
+      { x: 400, y: 400, color: "#ff0000" },
+      { x: 800, y: 800, color: "#00ff00" },
+      { x: 1600, y: 1600, color: "#0000ff" },
+    ];
+    mouseState.activeStage = 2;
+    renderMouse();
+    document.querySelector('#dpiStages button[data-rm="0"]').click();
+    const stageOk = mouseState.stages.length === 2 && mouseState.activeStage === 1 && mouseState.stages[1].x === 1600;
+    const clampOk = gm3ClampDpi("abc") === 800 && gm3ClampDpi(99999) === 12000 && gm3ClampDpi(10) === 100;
+    mouseState.rawButtons = [[1, 1, 1, 0], [1, 2, 1, 0], [1, 3, 1, 0], [1, 4, 1, 0], [1, 5, 1, 0], [8, 0xaa, 0, 6]];
+    ingestGm3Payload({ config: { polling_hz: 1000, lod_code: 0, debounce_ms: 2, sleep_min: 5, led_mode: 0, stages: [{ x: 800, y: 800, color: "#ff0000" }], active_stage: 0 }, buttons: null });
+    const rawClearedOk = mouseState.rawButtons.length === 0;
+    const nanCfg = normalizeLightCfg({ mode: 2, brightness: "bad", speed: NaN, color: "#ff0000" }, 17, 5);
+    const nanCfgOk = nanCfg.brightness === 5 && nanCfg.speed === 3;
+    mouseState.stages = structuredClone(DEFAULT_MOUSE_STAGES);
+    mouseState.activeStage = 0;
+    mouseState.ledMode = 0;
+    mouseState.ledColor = "#ff0000";
+    mouseState.ledOptions = [];
+    renderMouse();
+    return dirtyOk && optOk && uncachedOk && stageOk && clampOk && rawClearedOk && nanCfgOk;
+  })());
+
   // 2 — connect auto-initializes AND auto-reads all 61 keys
   $("connect").click();
   check("connect + init + auto-read-all completes",
@@ -125,6 +232,13 @@ const harness = `
   check("device identity badge populated",
         /7153_AUSXHERGB/.test($("devBadge").textContent) && /4\.0mm/.test($("devBadge").textContent),
         $("devBadge").textContent);
+  check("all hardware utility controls enabled on connect",
+        !$("lightReadBtn").disabled && !$("perfSleepApply").disabled && !$("perfSleepRead").disabled &&
+        !$("perfFactoryResetBtn").disabled && !$("winLockToggle").disabled);
+  check("sim connect reads live lighting and sleep timers",
+        $("lightStatusPill").textContent === "Live hardware" &&
+        $("kbSleep").value === "60" && $("lightSleep").value === "60" && $("kbDeepSleep").value === "1800",
+        $("lightStatusPill").textContent + " sleep=" + $("kbSleep").value + "/" + $("kbDeepSleep").value);
 
   // 3 — verify real live board snapshot mapped to TRUE keys!
   const expect = {
@@ -219,17 +333,70 @@ const harness = `
         bw && bw.mode === 0x0d && bw.trigger === 1.4 && bw.reset === 1.8 && bw.rapidTrigger && bw.qtPress === 0.2 && bw.qtRelease === 0.3,
         JSON.stringify(bw));
 
-  // 7 — WebHID report-id & normalization
+  // 7 — WebHID report-id, normalization & lighting/system wire packets (matching lighting.rs)
   const raw63 = pkSelectRC(3, 2).subarray(1);
   check("stripped 63B report with reportId 0x01 prepends 0x01",
         hex(normalizeReport(raw63, 0x01)) === hex(pkSelectRC(3, 2)));
   const rawId = new Uint8Array(63); rawId[0] = 0x0d; rawId[4] = 4;
   check("non-0x21 report (0x0d) with reportId 0x01 also normalizes",
         normalizeReport(rawId, 0x01)[0] === 0x01 && normalizeReport(rawId, 0x01)[1] === 0x0d);
+  const rawLight = new Uint8Array(63); rawLight[0] = 0x07; rawLight[4] = 0x0c;
+  check("lighting/system reports (0x07/0x14) normalize cleanly",
+        normalizeReport(rawLight, 0x01)[0] === 0x01 && normalizeReport(rawLight, 0x01)[1] === 0x07 &&
+        normalizeReport(pkQuerySleep(), 0x00)[1] === 0x14);
   check("reportId 0x00 raw 64B stays untouched",
         hex(normalizeReport(pkSelectRC(2, 2), 0x00)) === hex(pkSelectRC(2, 2)));
 
-  // 8 — interference detection
+  // Wire-packet byte-for-byte checks against lighting.rs
+  const kbRx = new Uint8Array([0x01, 0x07, 0x00, 0x00, 0x00, 0x0c, 0x02, 0x04, 0x02, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x01, 0x00]);
+  const kbParsed = parseKbLightAnswer(kbRx);
+  const kbTx = pkKbLightWrite(kbParsed, 0x1234);
+  check("KB light query/parse/write match lighting.rs RX[03]",
+        kbParsed && kbParsed.mode === 2 && kbParsed.brightness === 5 && kbParsed.speed === 3 &&
+        kbParsed.color === "#ff0000" && kbParsed.dirOpt === 5 && kbParsed.colorful === true &&
+        hex(kbTx.subarray(0, 18)) === "01 07 00 00 00 0e 02 04 02 ff 00 00 00 00 00 05 01 00" &&
+        kbTx[62] === 0x12 && kbTx[63] === 0x34 &&
+        pkKbLightWrite({ ...kbParsed, mode: 0, colorful: 1 }, 0)[16] === 0);
+  const sideRx = new Uint8Array([0x01, 0x08, 0x00, 0x00, 0x00, 0x0c, 0x02, 0x03, 0x03, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00]);
+  const sideParsed = parseSideLightAnswer(sideRx);
+  const sideTx = pkSideLightWrite(sideParsed, 0xabcd);
+  check("Side light parse/write match lighting.rs RX[04]",
+        sideParsed && sideParsed.brightness === 4 && sideParsed.speed === 4 &&
+        sideTx[1] === 0x08 && sideTx[5] === 0x0d && sideTx[62] === 0xab && sideTx[63] === 0xcd);
+  const cPages = buildCustomLightPages(0, { "2,2": "#112233", "5,12": "#aabbcc" });
+  const cOffW = (2 * 22 + 2) * 3;
+  const cPageW = Math.floor(cOffW / 54), cInW = cOffW % 54;
+  let cBadRejected = false;
+  try { pkCustomLightPage(0, 8, new Uint8Array(3)); } catch { cBadRejected = true; }
+  let cUnalignedRejected = false;
+  try { pkCustomLightPage(0, 0, new Uint8Array(5)); } catch { cUnalignedRejected = true; }
+  check("custom RGB chunks into 8 pages (7x54B + 1x18B) and validates page/align",
+        cPages.length === 8 && cPages.slice(0, 7).every(p => p[1] === 0x09 && p[5] === 54) &&
+        cPages[7][4] === 7 && cPages[7][5] === 18 &&
+        cPages[cPageW][6 + cInW] === 0x11 && cPages[cPageW][6 + cInW + 1] === 0x22 && cPages[cPageW][6 + cInW + 2] === 0x33 &&
+        cBadRejected && cUnalignedRejected);
+  const sleepRx = new Uint8Array([0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3c, 0x07, 0x08]);
+  const slParsed = parseSleepAnswer(sleepRx);
+  const slTx = pkSetSleep(60, 1800, 0);
+  check("sleep parse/write, win-lock, and factory reset match lighting.rs RX[23]",
+        slParsed && slParsed.lightSleepSec === 60 && slParsed.deepSleepSec === 1800 &&
+        hex(slTx.subarray(0, 13)) === "01 14 01 00 00 01 00 00 00 00 3c 07 08" &&
+        hex(pkSetWinLock(1, 0, 1, 0).subarray(0, 17)) === "01 14 00 00 00 01 00 00 00 00 00 00 00 01 00 00 01" &&
+        hex(pkFactoryReset().subarray(0, 7)) === "01 14 00 00 00 01 01");
+
+  // 7b — strict profile XML/key validation
+  let badXmlRejected = 0;
+  for (const badXml of [
+    '<MagneticProfile><keys><row>2</row><col>2</col><actuation_x10>999</actuation_x10></keys></MagneticProfile>',
+    '<MagneticProfile><keys><row>2</row><col>2</col><mode>99</mode><actuation_x10>20</actuation_x10></keys></MagneticProfile>',
+    '<MagneticProfile><keys><row></row><col>2</col><actuation_x10>20</actuation_x10></keys></MagneticProfile>',
+    '<MagneticProfile><keys><row>2</row><col>2</col><rapid_trigger>true</rapid_trigger><qt_press_x10>abc</qt_press_x10></keys></MagneticProfile>',
+  ]) {
+    try { parseProfileXml(badXml); } catch { badXmlRejected++; }
+  }
+  check("parseProfileXml rejects OOB travel, invalid mode, blank row, non-int QT", badXmlRejected === 4, "rejected=" + badXmlRejected);
+
+  // 8 — interference detection (runs before factory reset so (3,3) is still 0.5mm from batch write)
   const simDev = window.__sim;
   const origSend = simDev.sendReport.bind(simDev);
   let strayed = false;
@@ -254,10 +421,52 @@ const harness = `
         !!rInter.keys[1].error && /unstable/.test(rInter.keys[1].error),
         JSON.stringify(rInter.keys[1]));
 
+  // 8b — live lighting, custom RGB, sleep, win-lock & factory reset round-trips in sim mode
+  lightState.mode = "Static"; lightState.bright = 4; lightState.speed = 2; lightState.color = "#00ff88"; lightState.rainbow = true;
+  syncLightingInputs();
+  $("lightApplyBtn").click();
+  await until(() => !state.busy, 10000);
+  check("sim lighting apply pushes 0x07/0x08 and verifies (static forces colorful=0)",
+        $("lightStatusPill").textContent === "Live hardware · verified" &&
+        window.__sim.kbLight.mode === 0 && window.__sim.kbLight.brightness === 4 && window.__sim.kbLight.colorful === 0);
+
+  lightState.mode = "Custom"; lightState.bright = 3; lightState.custom = { "2,2": "#445566" };
+  syncLightingInputs();
+  $("lightApplyBtn").click();
+  await until(() => !state.busy, 10000);
+  check("sim custom RGB writes 8 pages and switches KB light to mode 17",
+        window.__sim.customPages.size === 8 && window.__sim.kbLight.mode === 17 &&
+        $("lightStatusPill").textContent === "Live hardware · applied");
+
+  $("winLockToggle").checked = true;
+  $("winLockToggle").onchange();
+  await until(() => !state.busy, 10000);
+  const wlOn = window.__sim.winLock.win === 1;
+  $("winLockToggle").checked = false;
+  $("winLockToggle").onchange();
+  await until(() => !state.busy, 10000);
+  check("sim winLockToggle updates device live", wlOn && window.__sim.winLock.win === 0);
+
+  $("kbSleep").value = "300"; $("kbDeepSleep").value = "600";
+  $("perfSleepApply").click();
+  await until(() => !state.busy, 10000);
+  check("sim perfSleepApply updates and syncs lightSleep",
+        window.__sim.lightSleepSec === 300 && window.__sim.deepSleepSec === 600 && $("lightSleep").value === "300");
+
+  $("perfFactoryResetBtn").click();
+  await until(() => !state.busy, 10000);
+  check("sim factory reset executes 0x14 01 01 and restores defaults",
+        window.__sim.factoryResets === 1 && window.__sim.lightSleepSec === 60 && window.__sim.cells.get("2,2").t === 20);
+
   // 9 — disconnect
   $("disconnect").click();
   await until(() => !state.busy, 5000);
-  check("disconnect clears session", !state.connected && !state.sessionReady);
+  check("disconnect clears session and disables hardware utility controls + resets lightStatusPill",
+        !state.connected && !state.sessionReady &&
+        $("lightReadBtn").disabled && $("perfSleepApply").disabled && $("perfSleepRead").disabled &&
+        $("perfFactoryResetBtn").disabled && $("winLockToggle").disabled &&
+        $("lightStatusPill").textContent === "Live preview · local preset",
+        $("lightStatusPill").textContent);
 
   return { lines, failures };
 })()

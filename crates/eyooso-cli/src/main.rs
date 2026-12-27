@@ -11,7 +11,7 @@ use std::collections::HashMap;
 mod pcap;
 
 #[derive(Parser)]
-#[command(name = "eyooso", about = "E-YOOSO magnetic-axis HID driver (Rust)")]
+#[command(name = "eyooso", version, about = "E-YOOSO magnetic-axis HID driver (Rust)")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -73,10 +73,10 @@ enum Cmd {
         /// Disable Rapid Trigger (mode 0x00 / 0x01)
         #[arg(long, conflicts_with = "rt")]
         no_rt: bool,
-        /// Rapid Trigger press sensitivity in mm (0.1..=4.0)
+        /// Rapid Trigger press sensitivity in mm (0.0..=4.0)
         #[arg(long)]
         qt_press: Option<f32>,
-        /// Rapid Trigger release sensitivity in mm (0.1..=4.0)
+        /// Rapid Trigger release sensitivity in mm (0.0..=4.0)
         #[arg(long)]
         qt_release: Option<f32>,
         #[arg(long, default_value_t = false)]
@@ -141,6 +141,51 @@ fn check_mm(mm: f32) -> Result<u8> {
         anyhow::bail!("mm must be {MM_MIN}..={MM_MAX} (got {mm})");
     }
     Ok(session::mm_to_x10(mm))
+}
+
+fn check_qt_mm(mm: f32) -> Result<u8> {
+    if !(0.0..=MM_MAX).contains(&mm) {
+        anyhow::bail!("qt mm must be 0.0..={MM_MAX} (got {mm})");
+    }
+    Ok(session::mm_to_x10(mm))
+}
+
+fn parse_hex16(s: &str) -> Result<u16> {
+    let s = s.trim();
+    let s = s
+        .strip_prefix("0x")
+        .or_else(|| s.strip_prefix("0X"))
+        .unwrap_or(s);
+    Ok(u16::from_str_radix(s, 16)?)
+}
+
+fn resolve_qt(
+    cur: KeyRecord,
+    rapid: bool,
+    qt_press: Option<f32>,
+    qt_release: Option<f32>,
+) -> Result<(u8, u8)> {
+    if !rapid {
+        if qt_press.is_some() || qt_release.is_some() {
+            anyhow::bail!("--qt-press/--qt-release require Rapid Trigger (pass --rt)");
+        }
+        return Ok((0, 0));
+    }
+    let cur_rt = cur.rapid_trigger();
+    let cur_separate_qt = cur_rt && cur.qt_press_x10 != cur.qt_release_x10;
+    let p_val = match qt_press {
+        Some(v) => check_qt_mm(v)?,
+        None if cur_rt => cur.qt_press_x10,
+        None => 1,
+    };
+    let r_val = match qt_release {
+        Some(v) => check_qt_mm(v)?,
+        None if cur_separate_qt => cur.qt_release_x10,
+        None if qt_press.is_some() => p_val,
+        None if cur_rt => cur.qt_release_x10,
+        None => 1,
+    };
+    Ok((p_val, r_val))
 }
 
 fn fmt_rec(rec: KeyRecord) -> String {
@@ -241,6 +286,9 @@ fn main() -> Result<()> {
             }
         }
         Cmd::Probe { path, max_id, len } => {
+            if len == 0 {
+                anyhow::bail!("--len must be >= 1");
+            }
             let p = resolve_path(&path)?;
             let dev = OpenDevice::open_path(&p)?;
             let hits = probe_features(&dev, max_id, len);
@@ -257,8 +305,11 @@ fn main() -> Result<()> {
             if !yes {
                 anyhow::bail!("refusing write without --yes (replay only captured E-YOOSO bytes)");
             }
-            let p = resolve_path(&path)?;
             let bytes = hex::decode(hex.trim())?;
+            if bytes.is_empty() {
+                anyhow::bail!("empty hex report");
+            }
+            let p = resolve_path(&path)?;
             let dev = OpenDevice::open_path(&p)?;
             let n = dev.write_output_report(&bytes)?;
             println!("wrote {n} bytes");
@@ -283,15 +334,15 @@ fn main() -> Result<()> {
             use std::time::{Duration, Instant};
             let p = resolve_path(&path)?;
             let dev = OpenDevice::open_path(&p)?;
-            dev.set_nonblocking(true)?;
+            dev.set_nonblocking(false)?;
             let end = Instant::now() + Duration::from_secs(secs);
             let mut buf = [0u8; 64];
             println!("listening {secs}s on {p} ... press keys");
             while Instant::now() < end {
                 match dev.read_timeout(&mut buf, 200) {
                     Ok(0) => {}
-                    Ok(n) => println!("input {n}B {}", hex::encode(&buf[..n])),
-                    Err(e) => println!("read err: {e:#}"),
+                    Ok(n) => println!("input {n}B {}", hex::encode(&buf[..n.min(buf.len())])),
+                    Err(e) => anyhow::bail!("read err: {e:#}"),
                 }
             }
         }
@@ -337,20 +388,27 @@ fn main() -> Result<()> {
             let mut buf = [0u8; 64];
             for row in 0u8..MATRIX_ROWS as u8 {
                 for col in 0u8..MATRIX_COLS as u8 {
+                    // Brief drain to avoid carrying a late answer across cells.
+                    for _ in 0..2 {
+                        match dev.read_timeout(&mut buf, 10) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {}
+                        }
+                    }
                     dev.write_output_report(&eyooso_protocol::magnetic_select_rc(row, col))?;
                     let deadline =
                         std::time::Instant::now() + std::time::Duration::from_millis(200);
                     let mut got = None;
-                    while std::time::Instant::now() < deadline {
-                        let rem = deadline
-                            .saturating_duration_since(std::time::Instant::now())
-                            .as_millis() as i32;
-                        if rem <= 0 {
+                    loop {
+                        let rem = deadline.saturating_duration_since(std::time::Instant::now());
+                        if rem.is_zero() {
                             break;
                         }
-                        match dev.read_timeout(&mut buf, rem) {
+                        let wait_ms = rem.as_millis().clamp(1, i32::MAX as u128) as i32;
+                        match dev.read_timeout(&mut buf, wait_ms) {
                             Ok(0) => continue,
                             Ok(m) => {
+                                let m = m.min(buf.len());
                                 if let Some(rec) = eyooso_protocol::parse_answer_record(&buf[..m]) {
                                     got = Some((rec, m, buf));
                                     break;
@@ -368,7 +426,7 @@ fn main() -> Result<()> {
                                 || rec.reset_x10 != 20
                                 || rec.qt_press_x10 != 0
                                 || rec.qt_release_x10 != 0
-                                || extra != "000000000000"
+                                || (!extra.is_empty() && extra != "000000000000")
                             {
                                 println!(
                                     "r={row} c={col:2} {label:6} {} extra={extra}",
@@ -435,6 +493,9 @@ fn main() -> Result<()> {
             if !yes {
                 anyhow::bail!("refusing write without --yes");
             }
+            if no_rt && (qt_press.is_some() || qt_release.is_some()) {
+                anyhow::bail!("--qt-press/--qt-release cannot be used with --no-rt");
+            }
             let (row, col, label) = resolve_key(&key)?;
             let t = check_mm(mm)?;
             let r = match reset_mm {
@@ -454,43 +515,35 @@ fn main() -> Result<()> {
             } else {
                 cur.rapid_trigger()
             };
-            let (qp, qr) = if rapid {
-                let p_val = match qt_press {
-                    Some(v) => check_mm(v)?,
-                    None => cur.qt_press_x10.max(1),
-                };
-                let r_val = match qt_release {
-                    Some(v) => check_mm(v)?,
-                    None => {
-                        if qt_press.is_some() {
-                            p_val
-                        } else {
-                            cur.qt_release_x10.max(1)
-                        }
-                    }
-                };
-                (p_val, r_val)
-            } else {
-                (0, 0)
-            };
+            let (qp, qr) = resolve_qt(cur, rapid, qt_press, qt_release)?;
             let want = KeyRecord::new(t, r, rapid, qp, qr);
             session::set_cell(&dev, row, col, want, &mut tr)?;
             println!("wrote {label} ({row},{col}) {}", fmt_rec(want));
-            match session::read_cell(&dev, row, col, &mut tr) {
+            let verify_err = match session::read_cell(&dev, row, col, &mut tr) {
                 Ok(back) if back == want => {
                     println!("verified: {label} ({row},{col}) {}", fmt_rec(back));
+                    None
                 }
                 Ok(back) => {
-                    println!(
+                    let msg = format!(
                         "NOT VERIFIED: {label} ({row},{col}) read {} (expected {})",
                         fmt_rec(back),
                         fmt_rec(want)
                     );
+                    println!("{msg}");
+                    Some(msg)
                 }
-                Err(e) => println!("verification read failed: {e}"),
-            }
+                Err(e) => {
+                    let msg = format!("verification read failed: {e}");
+                    println!("{msg}");
+                    Some(msg)
+                }
+            };
             if trace {
                 print_trace(&tr);
+            }
+            if let Some(msg) = verify_err {
+                anyhow::bail!("{msg}");
             }
         }
         Cmd::ProfileExample => {
@@ -505,12 +558,8 @@ fn main() -> Result<()> {
             bus,
             dev,
         } => {
-            fn hex16(s: &str) -> Result<u16> {
-                let s = s.trim().trim_start_matches("0x");
-                Ok(u16::from_str_radix(s, 16)?)
-            }
-            let want_vid = hex16(&vid)?;
-            let want_pid = hex16(&pid)?;
+            let want_vid = parse_hex16(&vid)?;
+            let want_pid = parse_hex16(&pid)?;
             let buf = pcap::read_file(&path)?;
             let cap = pcap::parse(&buf)?;
             println!("packets: {}", cap.packets.len());
@@ -617,4 +666,63 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_key_handles_labels_rc_and_ids() {
+        assert_eq!(resolve_key("W").unwrap(), (2, 2, "W".into()));
+        assert_eq!(resolve_key("spacebar").unwrap(), (5, 6, "SPACE".into()));
+        assert_eq!(resolve_key("3,2").unwrap(), (3, 2, "A".into()));
+        assert_eq!(resolve_key("0,0").unwrap(), (0, 0, "(0,0)".into()));
+        assert_eq!(resolve_key("61").unwrap(), (5, 12, "RCTRL".into()));
+        assert_eq!(resolve_key("0").unwrap(), (1, 10, "0".into()));
+        assert!(resolve_key("6,0").is_err());
+        assert!(resolve_key("0,22").is_err());
+        assert!(resolve_key("62").is_err());
+        assert!(resolve_key("00").is_err());
+    }
+
+    #[test]
+    fn mm_and_hex16_validation() {
+        assert_eq!(check_mm(0.1).unwrap(), 1);
+        assert_eq!(check_mm(4.0).unwrap(), 40);
+        assert!(check_mm(0.0).is_err());
+        assert!(check_mm(4.1).is_err());
+        assert!(check_mm(f32::NAN).is_err());
+        assert!(check_mm(f32::INFINITY).is_err());
+
+        assert_eq!(check_qt_mm(0.0).unwrap(), 0);
+        assert_eq!(check_qt_mm(4.0).unwrap(), 40);
+        assert!(check_qt_mm(-0.1).is_err());
+        assert!(check_qt_mm(4.1).is_err());
+        assert!(check_qt_mm(f32::NAN).is_err());
+
+        assert_eq!(parse_hex16("0x0416").unwrap(), 0x0416);
+        assert_eq!(parse_hex16("0X7372").unwrap(), 0x7372);
+        assert_eq!(parse_hex16(" 0416 ").unwrap(), 0x0416);
+        assert!(parse_hex16("0xZZZZ").is_err());
+    }
+
+    #[test]
+    fn resolve_qt_preserves_separate_qt_and_rejects_when_rt_off() {
+        let sep_rt = KeyRecord::new(2, 2, true, 2, 3);
+        assert_eq!(resolve_qt(sep_rt, true, Some(0.4), None).unwrap(), (4, 3));
+        assert_eq!(resolve_qt(sep_rt, true, None, Some(0.5)).unwrap(), (2, 5));
+
+        let linked_rt = KeyRecord::new(2, 2, true, 2, 2);
+        assert_eq!(resolve_qt(linked_rt, true, Some(0.4), None).unwrap(), (4, 4));
+
+        let esc_zero = KeyRecord::new(20, 20, true, 0, 0);
+        assert_eq!(resolve_qt(esc_zero, true, None, None).unwrap(), (0, 0));
+
+        let normal = KeyRecord::normal(20, 20);
+        assert_eq!(resolve_qt(normal, true, None, None).unwrap(), (1, 1));
+        assert_eq!(resolve_qt(normal, false, None, None).unwrap(), (0, 0));
+        assert!(resolve_qt(normal, false, Some(0.2), None).is_err());
+        assert!(resolve_qt(normal, false, None, Some(0.2)).is_err());
+    }
 }

@@ -20,6 +20,7 @@ use std::time::Duration;
 pub const REPORT_ID: u8 = 0x09;
 pub const REPORT_LEN: usize = 520;
 pub const HEADER_LEN: usize = 8;
+pub const MAX_PAYLOAD_LEN: usize = REPORT_LEN - HEADER_LEN; // 512
 pub const CONFIG_LEN: usize = 400; // 0x0190
 
 pub const SUPPORTED_MOUSE_DEVICES: &[(u16, u16, &str)] = &[
@@ -177,6 +178,22 @@ pub struct Gm3LedOption {
     pub colors: Vec<String>,
 }
 
+#[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq)]
+pub struct Gm3LedOptionPatch {
+    pub mode_id: u8,
+    #[serde(default)]
+    pub brightness: Option<u8>,
+    #[serde(default)]
+    pub speed: Option<u8>,
+    #[serde(default)]
+    pub colorful: Option<bool>,
+    #[serde(default)]
+    pub flags: Option<u8>,
+    /// Optional prefix of the 7 RGB color slots (`#RRGGBB`); omitted trailing slots stay untouched.
+    #[serde(default)]
+    pub colors: Option<Vec<String>>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Gm3Config {
     pub magic: u8,
@@ -201,8 +218,9 @@ fn rgb_to_hex(r: u8, g: u8, b: u8) -> String {
 }
 
 fn parse_hex_rgb(s: &str) -> Result<[u8; 3]> {
-    let t = s.trim().trim_start_matches('#');
-    if t.len() != 6 {
+    let trimmed = s.trim();
+    let t = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if t.len() != 6 || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
         bail!("color must be #RRGGBB (got {s:?})");
     }
     let r = u8::from_str_radix(&t[0..2], 16).context("red hex")?;
@@ -284,10 +302,12 @@ impl Gm3Config {
     }
 
     /// Encode edited fields back into a 400-byte config block, preserving all
-    /// unknown/reserved bytes verbatim from `raw`.
+    /// unknown/reserved bytes and untouched fields verbatim from `raw`.
     pub fn to_raw_patched(&self, patch: &Gm3ConfigPatch) -> Result<[u8; CONFIG_LEN]> {
         let mut out = self.raw;
-        out[0] = 0x64;
+        if out[0] != 0x64 {
+            bail!("unexpected Gm3 config magic 0x{:02x} (expected 0x64)", out[0]);
+        }
 
         if let Some(hz) = patch.polling_hz {
             let code = hz_to_polling_code(hz)?;
@@ -298,12 +318,24 @@ impl Gm3Config {
             out[5] = (out[5] & 0xF0) | (hw & 0x0F);
         }
         if let Some(lod) = patch.lod_code {
+            if lod > 2 {
+                bail!("unsupported Gm3 LOD code {lod} (expected 0, 1, or 2)");
+            }
             out[4] = (out[4] & 0xF0) | (lod & 0x0F);
         }
         if let Some(sleep_min) = patch.sleep_min {
-            out[74] = sleep_min.clamp(1, 60);
+            if !(1..=60).contains(&sleep_min) {
+                bail!("unsupported Gm3 sleep timeout {sleep_min} min (expected 1..=60)");
+            }
+            out[74] = sleep_min;
         }
         if let Some(mode) = patch.led_mode {
+            if (mode as usize) >= LED_MODE_NAMES.len() {
+                bail!(
+                    "unsupported Gm3 LED mode {mode} (expected 0..={})",
+                    LED_MODE_NAMES.len() - 1
+                );
+            }
             out[77] = mode;
         }
 
@@ -312,7 +344,25 @@ impl Gm3Config {
             if stages.is_empty() || stages.len() > 6 {
                 bail!("Gm3 supports 1..=6 DPI stages (got {})", stages.len());
             }
-            count = stages.len() as u8;
+            let mut parsed = Vec::with_capacity(stages.len());
+            for (i, st) in stages.iter().enumerate() {
+                if !(100..=12000).contains(&st.x) || st.x % 100 != 0 {
+                    bail!(
+                        "Gm3 DPI stage {} X must be 100..=12000 in steps of 100 (got {})",
+                        i + 1,
+                        st.x
+                    );
+                }
+                if !(100..=12000).contains(&st.y) || st.y % 100 != 0 {
+                    bail!(
+                        "Gm3 DPI stage {} Y must be 100..=12000 in steps of 100 (got {})",
+                        i + 1,
+                        st.y
+                    );
+                }
+                parsed.push((st.x, st.y, parse_hex_rgb(&st.color)?));
+            }
+            count = parsed.len() as u8;
             // Clear slots 0..9 X/Y/color cleanly first.
             for i in 0..10 {
                 out[7 + i * 2] = 0;
@@ -325,46 +375,111 @@ impl Gm3Config {
                 out[48 + i * 3] = 0;
                 out[49 + i * 3] = 0;
             }
-            for (i, st) in stages.iter().enumerate() {
-                let rx = dpi_to_raw(st.x).to_le_bytes();
-                let ry = dpi_to_raw(st.y).to_le_bytes();
+            for (i, (x, y, rgb)) in parsed.into_iter().enumerate() {
+                let rx = dpi_to_raw(x).to_le_bytes();
+                let ry = dpi_to_raw(y).to_le_bytes();
                 out[7 + i * 2] = rx[0];
                 out[8 + i * 2] = rx[1];
                 out[27 + i * 2] = ry[0];
                 out[28 + i * 2] = ry[1];
-                let rgb = parse_hex_rgb(&st.color)?;
                 out[47 + i * 3] = rgb[0];
                 out[48 + i * 3] = rgb[1];
                 out[49 + i * 3] = rgb[2];
             }
         }
 
-        let active_0based = patch
-            .active_stage
-            .unwrap_or(self.active_stage)
-            .min(count.saturating_sub(1));
-        out[3] = ((active_0based + 1) << 4) | (count & 0x0F);
+        if patch.active_stage.is_some() || patch.stages.is_some() {
+            let active_0based = match patch.active_stage {
+                Some(act) => {
+                    if act >= count {
+                        bail!(
+                            "Gm3 active_stage {act} out of range for {count} DPI stage(s) (expected 0..{count})"
+                        );
+                    }
+                    act
+                }
+                None => self.active_stage.min(count.saturating_sub(1)),
+            };
+            out[3] = ((active_0based + 1) << 4) | (count & 0x0F);
+        }
 
         if let Some(opts) = &patch.led_options {
             for opt in opts {
                 if (opt.mode_id as usize) >= LED_MODE_NAMES.len() {
-                    continue;
+                    bail!(
+                        "unsupported Gm3 LED option mode_id {} (expected 0..={})",
+                        opt.mode_id,
+                        LED_MODE_NAMES.len() - 1
+                    );
                 }
                 let off = 78 + (opt.mode_id as usize) * 26;
                 if off + 26 > CONFIG_LEN {
-                    continue;
+                    bail!("Gm3 LED option mode_id {} out of config bounds", opt.mode_id);
                 }
-                let bri = opt.brightness.min(15);
-                let spd = opt.speed.min(15);
+                let cur_bri = (out[off] >> 4) & 0x0F;
+                let cur_spd = out[off] & 0x0F;
+                let bri = match opt.brightness {
+                    Some(b) => {
+                        if b > 15 {
+                            bail!(
+                                "Gm3 LED option mode {} brightness must be 0..=15 (got {b})",
+                                opt.mode_id
+                            );
+                        }
+                        b
+                    }
+                    None => cur_bri,
+                };
+                let spd = match opt.speed {
+                    Some(s) => {
+                        if s > 15 {
+                            bail!(
+                                "Gm3 LED option mode {} speed must be 0..=15 (got {s})",
+                                opt.mode_id
+                            );
+                        }
+                        s
+                    }
+                    None => cur_spd,
+                };
                 out[off] = (bri << 4) | spd;
-                let keep_flags = out[off + 1] & 0x7F;
-                out[off + 1] = (if opt.colorful { 0x80 } else { 0x00 }) | (opt.flags & 0x7F).max(keep_flags);
-                for (c, hex) in opt.colors.iter().take(7).enumerate() {
-                    let rgb = parse_hex_rgb(hex)?;
-                    let co = off + 2 + c * 3;
-                    out[co] = rgb[0];
-                    out[co + 1] = rgb[1];
-                    out[co + 2] = rgb[2];
+
+                let cur_colorful = out[off + 1] & 0x80;
+                let cur_flags = out[off + 1] & 0x7F;
+                let colorful_bit = match opt.colorful {
+                    Some(true) => 0x80,
+                    Some(false) => 0x00,
+                    None => cur_colorful,
+                };
+                let flags_bits = match opt.flags {
+                    Some(f) => {
+                        if f > 0x7F {
+                            bail!(
+                                "Gm3 LED option mode {} flags must be 0..=127 (got {f})",
+                                opt.mode_id
+                            );
+                        }
+                        f
+                    }
+                    None => cur_flags,
+                };
+                out[off + 1] = colorful_bit | flags_bits;
+
+                if let Some(colors) = &opt.colors {
+                    if colors.len() > 7 {
+                        bail!(
+                            "Gm3 LED option mode {} supports at most 7 colors (got {})",
+                            opt.mode_id,
+                            colors.len()
+                        );
+                    }
+                    for (c, hex) in colors.iter().enumerate() {
+                        let rgb = parse_hex_rgb(hex)?;
+                        let co = off + 2 + c * 3;
+                        out[co] = rgb[0];
+                        out[co + 1] = rgb[1];
+                        out[co + 2] = rgb[2];
+                    }
                 }
             }
         }
@@ -381,7 +496,7 @@ pub struct Gm3ConfigPatch {
     pub sleep_min: Option<u8>,
     pub led_mode: Option<u8>,
     pub stages: Option<Vec<Gm3DpiStage>>,
-    pub led_options: Option<Vec<Gm3LedOption>>,
+    pub led_options: Option<Vec<Gm3LedOptionPatch>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -440,26 +555,43 @@ impl Gm3Transport for OpenDevice {
 }
 
 fn xfer(t: &dyn Gm3Transport, cmd: u8, flag: u8, seq: u8, len: u16, payload: &[u8]) -> Result<Vec<u8>> {
+    let need = len as usize;
+    if need > MAX_PAYLOAD_LEN {
+        bail!("Gm3 requested length {len} exceeds single report payload ({MAX_PAYLOAD_LEN})");
+    }
+    if payload.len() > MAX_PAYLOAD_LEN {
+        bail!(
+            "Gm3 payload length {} exceeds single report payload ({MAX_PAYLOAD_LEN})",
+            payload.len()
+        );
+    }
     let req = build_packet(cmd, flag, seq, len, payload);
     t.send_feature(&req).with_context(|| format!("Gm3 SetFeature cmd=0x{cmd:02x}"))?;
     sleep(Duration::from_millis(25));
     let mut last_err = None;
-    for _ in 0..3 {
+    for attempt in 0..3 {
         match t.get_feature(REPORT_ID, REPORT_LEN) {
             Ok(resp) => match verify_response(&resp, cmd) {
                 Ok(p) => {
-                    let take = (len as usize).min(p.len());
-                    return Ok(p[..take].to_vec());
+                    if p.len() < need {
+                        last_err = Some(anyhow::anyhow!(
+                            "Gm3 short response on cmd 0x{cmd:02x}: expected {need} bytes, got {}",
+                            p.len()
+                        ));
+                    } else {
+                        return Ok(p[..need].to_vec());
+                    }
                 }
                 Err(e) => {
                     last_err = Some(e);
-                    sleep(Duration::from_millis(30));
                 }
             },
             Err(e) => {
                 last_err = Some(e);
-                sleep(Duration::from_millis(30));
             }
+        }
+        if attempt < 2 {
+            sleep(Duration::from_millis(30));
         }
     }
     Err(last_err.unwrap_or_else(|| anyhow::anyhow!("Gm3 GetFeature failed cmd=0x{cmd:02x}")))
@@ -468,7 +600,7 @@ fn xfer(t: &dyn Gm3Transport, cmd: u8, flag: u8, seq: u8, len: u16, payload: &[u
 /// Ping / online check (`0x07`). Returns `true` when mouse replies `0x01`.
 pub fn ping(t: &dyn Gm3Transport) -> Result<bool> {
     let p = xfer(t, CMD_PING, 0, 0, 1, &[])?;
-    Ok(p.first().copied().unwrap_or(0) != 0)
+    Ok(p[0] != 0)
 }
 
 /// Query 6-byte hardware/model PSD (`0x05`, e.g. `[4, 0, 0, 0, 0, 0x23]` for `3311-2`).
@@ -479,15 +611,14 @@ pub fn get_psd(t: &dyn Gm3Transport) -> Result<Vec<u8>> {
 /// Query live battery percentage (`0x09`, `0..=100`).
 pub fn get_battery(t: &dyn Gm3Transport) -> Result<u8> {
     let p = xfer(t, CMD_READ_BATTERY, 1, 0, 1, &[])?;
-    Ok(p.first().copied().unwrap_or(0))
+    Ok(p[0])
 }
 
 /// Read the full 400-byte configuration block (`0x44`).
 pub fn get_config_raw(t: &dyn Gm3Transport) -> Result<[u8; CONFIG_LEN]> {
     let mut out = [0u8; CONFIG_LEN];
     let p = xfer(t, CMD_READ_CONFIG, 0, 0, CONFIG_LEN as u16, &[])?;
-    let n = p.len().min(CONFIG_LEN);
-    out[..n].copy_from_slice(&p[..n]);
+    out.copy_from_slice(&p[..CONFIG_LEN]);
     Ok(out)
 }
 
@@ -499,6 +630,12 @@ pub fn get_config(t: &dyn Gm3Transport) -> Result<Gm3Config> {
 
 /// Write a full 400-byte configuration block (`0x04`).
 pub fn set_config_raw(t: &dyn Gm3Transport, raw: &[u8; CONFIG_LEN]) -> Result<()> {
+    if raw[0] != 0x64 {
+        bail!(
+            "refusing to write Gm3 config with invalid magic 0x{:02x} (expected 0x64)",
+            raw[0]
+        );
+    }
     let req = build_packet(CMD_WRITE_CONFIG, 0, 0, CONFIG_LEN as u16, raw);
     t.send_feature(&req).context("Gm3 SetLED/Config (0x04)")?;
     sleep(Duration::from_millis(60));
@@ -507,11 +644,20 @@ pub fn set_config_raw(t: &dyn Gm3Transport, raw: &[u8; CONFIG_LEN]) -> Result<()
 
 /// Read raw button keymap (`0x41`, 10 buttons × 4 bytes = 40 bytes default).
 pub fn get_keymap_raw(t: &dyn Gm3Transport, len: u16) -> Result<Vec<u8>> {
+    if len == 0 || (len as usize) > MAX_PAYLOAD_LEN {
+        bail!("Gm3 keymap read length must be 1..={MAX_PAYLOAD_LEN} (got {len})");
+    }
     xfer(t, CMD_READ_KEYMAP, 1, 0, len, &[])
 }
 
 /// Write raw button keymap (`0x01`).
 pub fn set_keymap_raw(t: &dyn Gm3Transport, payload: &[u8]) -> Result<()> {
+    if payload.is_empty() || payload.len() > MAX_PAYLOAD_LEN || payload.len() % 4 != 0 {
+        bail!(
+            "Gm3 keymap payload must be 4..={MAX_PAYLOAD_LEN} bytes and a multiple of 4 (got {})",
+            payload.len()
+        );
+    }
     let req = build_packet(CMD_WRITE_KEYMAP, 1, 0, payload.len() as u16, payload);
     t.send_feature(&req).context("Gm3 SetKeymap (0x01)")?;
     sleep(Duration::from_millis(50));
@@ -520,11 +666,20 @@ pub fn set_keymap_raw(t: &dyn Gm3Transport, payload: &[u8]) -> Result<()> {
 
 /// Read raw onboard macro blob (`0x43`).
 pub fn get_macro_raw(t: &dyn Gm3Transport, len: u16) -> Result<Vec<u8>> {
+    if len == 0 || (len as usize) > MAX_PAYLOAD_LEN {
+        bail!("Gm3 macro read length must be 1..={MAX_PAYLOAD_LEN} (got {len})");
+    }
     xfer(t, CMD_READ_MACRO, 0, 0, len, &[])
 }
 
 /// Write raw onboard macro blob (`0x03`).
 pub fn set_macro_raw(t: &dyn Gm3Transport, payload: &[u8]) -> Result<()> {
+    if payload.len() > MAX_PAYLOAD_LEN {
+        bail!(
+            "Gm3 macro payload exceeds single report payload ({MAX_PAYLOAD_LEN} bytes, got {})",
+            payload.len()
+        );
+    }
     let req = build_packet(CMD_WRITE_MACRO, 0, 0, payload.len() as u16, payload);
     t.send_feature(&req).context("Gm3 SetMacro (0x03)")?;
     sleep(Duration::from_millis(60));
@@ -627,5 +782,295 @@ mod tests {
         assert_eq!(&verify_response(&gf2, CMD_READ_PSD).unwrap()[..6], &[4, 0, 0, 0, 0, 0x23]);
         let gf4 = hex_bytes("090c0901010001004c00000000000000");
         assert_eq!(verify_response(&gf4, CMD_READ_BATTERY).unwrap()[0], 76);
+    }
+
+    const GF3_HEX: &str = "09994400010090016418041600010007000b0017002f0047007700000000000000000007000b0017002f00470077000000000000000000ff000000ff000000ffff00ffffff0000ffff00000000000000000005005b004401ff000000ff000000ffffff0000ffffff00ffffffffffffff4401ff000000ff000000ffffff0000ffffff00ffffffffffffff4401ff00ffff0000ff4000ffff0000ff0000ffffff00ffffffff44070000ffff0000ff400000ff00ffff0000ffffff00ffffffff4401ff0000ff4000ffff0000ff0000ffff0000ffff00ffffffff4401ff0000ff4000ffff0000ff0000ffff0000ffff00ffffffff44010000ffff000000ff0000ffffff00ffff4000ffff00ffffff4401ff0000ff4000ffff0000ff0000ffff0000ffff00ffffffff4401ff0000ff4000ffff0000ff0000ffff0000ffff00ffffffff4401ff0000ff4000ffff0000ff0000ffff0000ffff00ffffffff4401ff0000ff4000ffff0000ff0000ffff0000ffff00ffffffff00";
+
+    #[test]
+    fn parse_hex_rgb_rejects_non_ascii_and_invalid_inputs() {
+        assert_eq!(parse_hex_rgb("#ff0088").unwrap(), [0xff, 0x00, 0x88]);
+        assert_eq!(parse_hex_rgb("00AbEf").unwrap(), [0x00, 0xab, 0xef]);
+        assert_eq!(parse_hex_rgb("  #123456  ").unwrap(), [0x12, 0x34, 0x56]);
+        for bad in [
+            "ééé",
+            "中中",
+            "é12345",
+            "##ff0000",
+            "+10203",
+            "-10203",
+            "#12345",
+            "#1234567",
+            "#gggggg",
+            "",
+        ] {
+            assert!(parse_hex_rgb(bad).is_err(), "expected error for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn to_raw_patched_led_options_lossless_and_flags_clearable() {
+        let bytes = hex_bytes(GF3_HEX);
+        let cfg = Gm3Config::from_raw(verify_response(&bytes, CMD_READ_CONFIG).unwrap()).unwrap();
+        let m3_off = 78 + 3 * 26;
+        assert_eq!(cfg.raw[m3_off], 0x44);
+        assert_eq!(cfg.raw[m3_off + 1], 0x07);
+
+        // Patching only brightness, colorful, and primary color preserves speed, flags, colors[1..7], trailing bytes, and all other modes.
+        let patched = cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch {
+                    mode_id: 3,
+                    brightness: Some(6),
+                    speed: None,
+                    colorful: Some(true),
+                    flags: None,
+                    colors: Some(vec!["#112233".into()]),
+                }]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(patched[m3_off], 0x64); // bri=6, speed=4 preserved
+        assert_eq!(patched[m3_off + 1], 0x87); // colorful=true, flags=0x07 preserved
+        assert_eq!(&patched[m3_off + 2..m3_off + 5], &[0x11, 0x22, 0x33]);
+        assert_eq!(&patched[m3_off + 5..m3_off + 26], &cfg.raw[m3_off + 5..m3_off + 26]);
+        assert_eq!(&patched[..m3_off], &cfg.raw[..m3_off]);
+        assert_eq!(&patched[m3_off + 26..], &cfg.raw[m3_off + 26..]);
+
+        // Explicit flags value CAN clear previously set flag bits (no .max()).
+        let cfg2 = Gm3Config::from_raw(&patched).unwrap();
+        let cleared = cfg2
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch {
+                    mode_id: 3,
+                    colorful: Some(false),
+                    flags: Some(0x01),
+                    ..Default::default()
+                }]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(cleared[m3_off], 0x64);
+        assert_eq!(cleared[m3_off + 1], 0x01);
+        assert_eq!(&cleared[m3_off + 2..m3_off + 26], &patched[m3_off + 2..m3_off + 26]);
+    }
+
+    #[test]
+    fn to_raw_patched_validates_all_fields() {
+        let bytes = hex_bytes(GF3_HEX);
+        let cfg = Gm3Config::from_raw(verify_response(&bytes, CMD_READ_CONFIG).unwrap()).unwrap();
+
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { polling_hz: Some(2000), ..Default::default() }).is_err());
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { debounce_ms: Some(3), ..Default::default() }).is_err());
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { lod_code: Some(3), ..Default::default() }).is_err());
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { lod_code: Some(16), ..Default::default() }).is_err());
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { sleep_min: Some(0), ..Default::default() }).is_err());
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { sleep_min: Some(61), ..Default::default() }).is_err());
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { led_mode: Some(10), ..Default::default() }).is_err());
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { active_stage: Some(6), ..Default::default() }).is_err());
+
+        // Valid boundary values succeed.
+        let ok = cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                polling_hz: Some(125),
+                debounce_ms: Some(12),
+                lod_code: Some(2),
+                sleep_min: Some(60),
+                led_mode: Some(9),
+                active_stage: Some(5),
+                ..Default::default()
+            })
+            .unwrap();
+        let back = Gm3Config::from_raw(&ok).unwrap();
+        assert_eq!(back.polling_hz, 125);
+        assert_eq!(back.debounce_ms, 12);
+        assert_eq!(back.lod_code, 2);
+        assert_eq!(back.sleep_min, 60);
+        assert_eq!(back.led_mode, 9);
+        assert_eq!(back.active_stage, 5);
+
+        // Stage validations.
+        assert!(cfg.to_raw_patched(&Gm3ConfigPatch { stages: Some(vec![]), ..Default::default() }).is_err());
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                stages: Some(vec![Gm3DpiStage { x: 800, y: 800, color: "#ff0000".into() }; 7]),
+                ..Default::default()
+            })
+            .is_err());
+        for bad_dpi in [0, 50, 850, 12100] {
+            assert!(cfg
+                .to_raw_patched(&Gm3ConfigPatch {
+                    stages: Some(vec![Gm3DpiStage { x: bad_dpi, y: 800, color: "#ff0000".into() }]),
+                    ..Default::default()
+                })
+                .is_err());
+            assert!(cfg
+                .to_raw_patched(&Gm3ConfigPatch {
+                    stages: Some(vec![Gm3DpiStage { x: 800, y: bad_dpi, color: "#ff0000".into() }]),
+                    ..Default::default()
+                })
+                .is_err());
+        }
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                stages: Some(vec![Gm3DpiStage { x: 800, y: 800, color: "ééé".into() }]),
+                ..Default::default()
+            })
+            .is_err());
+        // active_stage out of range relative to newly shrunk stages.
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                stages: Some(vec![Gm3DpiStage { x: 800, y: 800, color: "#ff0000".into() }; 3]),
+                active_stage: Some(3),
+                ..Default::default()
+            })
+            .is_err());
+        // Shrinking stages with active_stage=None clamps old active_stage down.
+        let cfg_hi = Gm3Config::from_raw(&ok).unwrap();
+        let shrunk = cfg_hi
+            .to_raw_patched(&Gm3ConfigPatch {
+                stages: Some(vec![Gm3DpiStage { x: 1600, y: 1600, color: "00ff88".into() }; 2]),
+                ..Default::default()
+            })
+            .unwrap();
+        let shrunk_cfg = Gm3Config::from_raw(&shrunk).unwrap();
+        assert_eq!(shrunk_cfg.stage_count, 2);
+        assert_eq!(shrunk_cfg.active_stage, 1);
+        assert_eq!(shrunk_cfg.stages[0].color, "#00ff88");
+
+        // led_options validations.
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch { mode_id: 10, ..Default::default() }]),
+                ..Default::default()
+            })
+            .is_err());
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch { mode_id: 0, brightness: Some(16), ..Default::default() }]),
+                ..Default::default()
+            })
+            .is_err());
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch { mode_id: 0, speed: Some(16), ..Default::default() }]),
+                ..Default::default()
+            })
+            .is_err());
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch { mode_id: 0, flags: Some(0x80), ..Default::default() }]),
+                ..Default::default()
+            })
+            .is_err());
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch {
+                    mode_id: 0,
+                    colors: Some(vec!["#ffffff".into(); 8]),
+                    ..Default::default()
+                }]),
+                ..Default::default()
+            })
+            .is_err());
+        assert!(cfg
+            .to_raw_patched(&Gm3ConfigPatch {
+                led_options: Some(vec![Gm3LedOptionPatch {
+                    mode_id: 0,
+                    colors: Some(vec!["ééé".into()]),
+                    ..Default::default()
+                }]),
+                ..Default::default()
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn verify_response_rejects_short_wrong_id_cmd_and_bad_checksum() {
+        assert!(verify_response(&[0x09; 7], CMD_PING).is_err());
+        let mut pkt = build_packet(CMD_PING, 0, 0, 1, &[1]);
+        assert!(verify_response(&pkt, CMD_PING).is_ok());
+        pkt[0] = 0x08;
+        assert!(verify_response(&pkt, CMD_PING).is_err());
+        pkt[0] = REPORT_ID;
+        assert!(verify_response(&pkt, CMD_READ_BATTERY).is_err());
+        pkt[1] ^= 0xFF;
+        assert!(verify_response(&pkt, CMD_PING).is_err());
+    }
+
+    struct MockTransport {
+        sent: std::sync::Mutex<Vec<Vec<u8>>>,
+        replies: std::sync::Mutex<std::collections::VecDeque<Result<Vec<u8>>>>,
+    }
+
+    impl MockTransport {
+        fn new(replies: Vec<Result<Vec<u8>>>) -> Self {
+            Self {
+                sent: std::sync::Mutex::new(Vec::new()),
+                replies: std::sync::Mutex::new(replies.into_iter().collect()),
+            }
+        }
+    }
+
+    impl Gm3Transport for MockTransport {
+        fn send_feature(&self, data: &[u8]) -> Result<()> {
+            self.sent.lock().unwrap().push(data.to_vec());
+            Ok(())
+        }
+        fn get_feature(&self, _report_id: u8, _len: usize) -> Result<Vec<u8>> {
+            self.replies
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or_else(|| Err(anyhow::anyhow!("no mock reply queued")))
+        }
+    }
+
+    #[test]
+    fn transport_rejects_short_payloads_and_invalid_lengths() {
+        // Header-only 8B response for ping must NOT silently return Ok(false).
+        let hdr_only = vec![0x09, 0x09, CMD_PING, 0x00, 0x01, 0x00, 0x01, 0x00];
+        let t_ping = MockTransport::new(vec![
+            Ok(hdr_only.clone()),
+            Ok(hdr_only.clone()),
+            Ok(hdr_only),
+        ]);
+        assert!(ping(&t_ping).is_err());
+
+        // Short 16B response for 400B config must NOT silently zero-pad.
+        let short_cfg = vec![0x09, 0xd6, CMD_READ_CONFIG, 0x00, 0x01, 0x00, 0x90, 0x01, 0x64, 0, 0, 0, 0, 0, 0, 0];
+        let t_cfg = MockTransport::new(vec![
+            Ok(short_cfg.clone()),
+            Ok(short_cfg.clone()),
+            Ok(short_cfg),
+        ]);
+        assert!(get_config_raw(&t_cfg).is_err());
+
+        // Bad checksum retries and succeeds on second response.
+        let mut bad = build_packet(CMD_READ_BATTERY, 1, 0, 1, &[76]);
+        bad[1] ^= 0x01;
+        let good = hex_bytes("090c0901010001004c00000000000000");
+        let t_retry = MockTransport::new(vec![Ok(bad.to_vec()), Ok(good)]);
+        assert_eq!(get_battery(&t_retry).unwrap(), 76);
+
+        // Single-report bounds & validation on keymap/macro/config writes.
+        let t_empty = MockTransport::new(vec![]);
+        assert!(get_keymap_raw(&t_empty, 0).is_err());
+        assert!(get_keymap_raw(&t_empty, (MAX_PAYLOAD_LEN + 1) as u16).is_err());
+        assert!(set_keymap_raw(&t_empty, &[]).is_err());
+        assert!(set_keymap_raw(&t_empty, &[1, 2, 3]).is_err());
+        assert!(set_keymap_raw(&t_empty, &vec![0u8; MAX_PAYLOAD_LEN + 4]).is_err());
+        assert!(get_macro_raw(&t_empty, 0).is_err());
+        assert!(get_macro_raw(&t_empty, (MAX_PAYLOAD_LEN + 1) as u16).is_err());
+        assert!(set_macro_raw(&t_empty, &vec![0u8; MAX_PAYLOAD_LEN + 1]).is_err());
+        assert!(set_config_raw(&t_empty, &[0u8; CONFIG_LEN]).is_err());
+        assert!(t_empty.sent.lock().unwrap().is_empty());
+
+        // reset_device sends valid checksummed 0x06 report.
+        reset_device(&t_empty).unwrap();
+        let sent = t_empty.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].len(), REPORT_LEN);
+        assert_eq!(sent[0][2], CMD_RESET);
+        assert_eq!(sent[0][1], checksum(&sent[0]));
     }
 }

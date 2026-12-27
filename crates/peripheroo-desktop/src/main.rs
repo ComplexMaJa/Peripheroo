@@ -4,18 +4,202 @@
 //! backend and UI inside a system WebView2 window (via `tao` + `wry`).
 
 use anyhow::{Context, Result};
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoop},
     window::{Icon, WindowBuilder},
 };
+use tokio::sync::oneshot;
 use wry::{WebContext, WebViewBuilder};
 
 const PREFERRED_PORTS: [u16; 5] = [3031, 3032, 3033, 3034, 3035];
+const APP_TITLE: &str = "Peripheroo v1.0.0 — Peripheral Hub";
+
+/// Runs before any page script so the UI immediately detects the native host
+/// and applies the saved dark theme before first paint (avoiding light flash).
+const NATIVE_INIT_SCRIPT: &str = r#"
+window.__PERIPHEROO_NATIVE__ = true;
+(function () {
+  try {
+    var pref = localStorage.getItem("pr_theme");
+    if (pref) {
+      try { pref = JSON.parse(pref); } catch (_) {}
+      var dark = pref === "dark" || (
+        pref === "system" &&
+        window.matchMedia &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches
+      );
+      if (dark && document.documentElement) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    }
+  } catch (_) {}
+})();
+"#;
+
+#[cfg(target_os = "windows")]
+mod win32 {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    const MB_OK: u32 = 0x0000_0000;
+    const MB_ICONERROR: u32 = 0x0000_0010;
+    const MB_ICONINFORMATION: u32 = 0x0000_0040;
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+
+    extern "system" {
+        fn CreateMutexW(
+            attrs: *const c_void,
+            initial_owner: i32,
+            name: *const u16,
+        ) -> *mut c_void;
+        fn GetLastError() -> u32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn MessageBoxW(
+            hwnd: *mut c_void,
+            text: *const u16,
+            caption: *const u16,
+            utype: u32,
+        ) -> i32;
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    pub struct SingleInstance(*mut c_void);
+
+    impl Drop for SingleInstance {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    pub fn acquire_single_instance() -> Option<SingleInstance> {
+        let name = to_wide("Local\\Peripheroo.Desktop.SingleInstance");
+        unsafe {
+            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            if handle.is_null() {
+                // Fail open if mutex creation fails unexpectedly.
+                return Some(SingleInstance(std::ptr::null_mut()));
+            }
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return None;
+            }
+            Some(SingleInstance(handle))
+        }
+    }
+
+    pub fn message_box(title: &str, text: &str, is_error: bool) {
+        let t = to_wide(title);
+        let m = to_wide(text);
+        let flags = MB_OK
+            | if is_error {
+                MB_ICONERROR
+            } else {
+                MB_ICONINFORMATION
+            };
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), flags);
+        }
+    }
+}
+
+fn app_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Peripheroo"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share/peripheroo"))
+    }
+}
+
+fn webview_data_dir() -> Option<PathBuf> {
+    let dir = app_data_dir().map(|p| p.join("webview"));
+    if let Some(ref p) = dir {
+        let _ = std::fs::create_dir_all(p);
+    }
+    dir
+}
+
+fn log_error(msg: &str) {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Some(dir) = app_data_dir() {
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let path = dir.join("error.log");
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(f, "[{ts}] {msg}");
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    eprintln!("peripheroo: {msg}");
+}
+
+fn report_fatal_error(msg: &str) {
+    log_error(msg);
+    let log_hint = app_data_dir()
+        .map(|d| format!("\n\nDetails logged to:\n{}", d.join("error.log").display()))
+        .unwrap_or_default();
+    let full = format!("{msg}{log_hint}");
+    #[cfg(target_os = "windows")]
+    win32::message_box("Peripheroo — Startup Error", &full, true);
+    #[cfg(not(target_os = "windows"))]
+    eprintln!("Peripheroo startup error: {full}");
+}
+
+fn is_same_origin_url(url: &str, origin: &str) -> bool {
+    match url.strip_prefix(origin) {
+        Some(rest) => {
+            rest.is_empty()
+                || rest.starts_with('/')
+                || rest.starts_with('?')
+                || rest.starts_with('#')
+        }
+        None => false,
+    }
+}
+
+fn is_allowed_nav_url(url: &str, origin: &str) -> bool {
+    url == "about:blank"
+        || is_same_origin_url(url, origin)
+        || url
+            .strip_prefix("blob:")
+            .is_some_and(|inner| is_same_origin_url(inner, origin))
+        || url.starts_with("data:")
+}
+
+fn is_allowed_download_url(url: &str, origin: &str) -> bool {
+    is_same_origin_url(url, origin)
+        || url
+            .strip_prefix("blob:")
+            .is_some_and(|inner| is_same_origin_url(inner, origin))
+        || url.starts_with("data:")
+}
 
 /// Generate a crisp 32x32 sage-rounded Peripheroo taskbar/titlebar icon (RGBA).
 fn build_app_icon() -> Option<Icon> {
@@ -74,21 +258,18 @@ fn build_app_icon() -> Option<Icon> {
     Icon::from_rgba(px, N as u32, N as u32).ok()
 }
 
-fn webview_data_dir() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    {
-        std::env::var_os("LOCALAPPDATA")
-            .map(|p| PathBuf::from(p).join("Peripheroo").join("webview"))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        std::env::var_os("HOME")
-            .map(|p| PathBuf::from(p).join(".local/share/peripheroo/webview"))
-    }
+struct ServerHandle {
+    origin: String,
+    url: String,
+    shutdown_tx: oneshot::Sender<()>,
+    done_rx: mpsc::Receiver<()>,
 }
 
-fn start_embedded_server() -> Result<String> {
-    let (tx, rx) = mpsc::channel::<Result<String>>();
+fn start_embedded_server() -> Result<ServerHandle> {
+    let (tx, rx) = mpsc::channel::<Result<(String, String)>>();
+    let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+
     thread::Builder::new()
         .name("peripheroo-api".into())
         .spawn(move || {
@@ -99,15 +280,20 @@ fn start_embedded_server() -> Result<String> {
                 Ok(rt) => rt,
                 Err(e) => {
                     let _ = tx.send(Err(anyhow::anyhow!("tokio runtime: {e}")));
+                    let _ = done_tx.send(());
                     return;
                 }
             };
             rt.block_on(async move {
                 let mut bound = None;
+                let mut attempts = Vec::new();
                 for port in PREFERRED_PORTS {
-                    if let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
-                        bound = Some(l);
-                        break;
+                    match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+                        Ok(l) => {
+                            bound = Some(l);
+                            break;
+                        }
+                        Err(e) => attempts.push(format!("{port}: {e}")),
                     }
                 }
                 let listener = match bound {
@@ -115,7 +301,11 @@ fn start_embedded_server() -> Result<String> {
                     None => match tokio::net::TcpListener::bind(("127.0.0.1", 0)).await {
                         Ok(l) => l,
                         Err(e) => {
-                            let _ = tx.send(Err(anyhow::anyhow!("bind loopback: {e}")));
+                            let _ = tx.send(Err(anyhow::anyhow!(
+                                "failed to bind loopback API port (tried [{}], ephemeral: {e})",
+                                attempts.join("; ")
+                            )));
+                            let _ = done_tx.send(());
                             return;
                         }
                     },
@@ -124,38 +314,96 @@ fn start_embedded_server() -> Result<String> {
                     Ok(a) => a,
                     Err(e) => {
                         let _ = tx.send(Err(anyhow::anyhow!("local_addr: {e}")));
+                        let _ = done_tx.send(());
                         return;
                     }
                 };
-                let url = format!("http://{addr}/");
-                let _ = tx.send(Ok(url));
-                let _ = eyooso_web::serve_listener(listener).await;
+                let origin = format!("http://{addr}");
+                let url = format!("{origin}/");
+                let _ = tx.send(Ok((origin, url)));
+                if let Err(e) = eyooso_web::serve_listener_with_shutdown(listener, async move {
+                    let _ = shutdown_rx.await;
+                })
+                .await
+                {
+                    log_error(&format!("embedded api server error: {e:#}"));
+                }
+                let _ = done_tx.send(());
             });
         })
         .context("spawn embedded api thread")?;
 
-    rx.recv().context("embedded api startup channel closed")?
+    let (origin, url) = rx.recv().context("embedded api startup channel closed")??;
+    Ok(ServerHandle {
+        origin,
+        url,
+        shutdown_tx,
+        done_rx,
+    })
 }
 
-fn main() -> Result<()> {
-    let url = start_embedded_server()?;
+fn run() -> Result<()> {
+    #[cfg(target_os = "windows")]
+    let _instance = match win32::acquire_single_instance() {
+        Some(guard) => guard,
+        None => {
+            win32::message_box(
+                "Peripheroo",
+                "Peripheroo is already running.\nCheck the taskbar for the open window.",
+                false,
+            );
+            return Ok(());
+        }
+    };
+
+    let server = start_embedded_server()?;
 
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
-        .with_title("Peripheroo — Peripheral Hub")
-        .with_inner_size(LogicalSize::new(1360.0, 900.0))
+        .with_title(APP_TITLE)
+        .with_inner_size(LogicalSize::new(1380.0, 860.0))
         .with_min_inner_size(LogicalSize::new(920.0, 640.0))
         .with_window_icon(build_app_icon())
         .build(&event_loop)
         .context("create Peripheroo window")?;
 
+    let nav_origin = server.origin.clone();
+    let dl_origin = server.origin.clone();
+
     let mut web_context = WebContext::new(webview_data_dir());
     let _webview = WebViewBuilder::with_web_context(&mut web_context)
-        .with_url(&url)
+        .with_initialization_script(NATIVE_INIT_SCRIPT)
+        .with_url(&server.url)
         .with_background_color((236, 236, 230, 255))
+        .with_clipboard(true)
         .with_devtools(cfg!(debug_assertions))
+        .with_navigation_handler(move |nav_url| is_allowed_nav_url(&nav_url, &nav_origin))
+        .with_download_started_handler(move |dl_url, path| {
+            if !is_allowed_download_url(&dl_url, &dl_origin) {
+                log_error(&format!("blocked unexpected download url: {dl_url}"));
+                return false;
+            }
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+            }
+            true
+        })
+        .with_download_completed_handler(|dl_url, path, success| {
+            if !success {
+                log_error(&format!(
+                    "download failed: url={dl_url} path={}",
+                    path.map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "<none>".into())
+                ));
+            }
+        })
         .build(&window)
-        .context("create Peripheroo webview")?;
+        .context("create Peripheroo WebView2 host (ensure Microsoft Edge WebView2 Runtime is installed)")?;
+
+    let mut shutdown_tx = Some(server.shutdown_tx);
+    let mut done_rx = Some(server.done_rx);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -164,7 +412,23 @@ fn main() -> Result<()> {
             ..
         } = event
         {
+            if let Some(tx) = shutdown_tx.take() {
+                let _ = tx.send(());
+            }
+            if let Some(rx) = done_rx.take() {
+                let _ = rx.recv_timeout(Duration::from_millis(500));
+            }
             *control_flow = ControlFlow::Exit;
         }
     });
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            report_fatal_error(&format!("{e:#}"));
+            ExitCode::FAILURE
+        }
+    }
 }

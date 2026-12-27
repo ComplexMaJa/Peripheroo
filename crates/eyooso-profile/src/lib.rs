@@ -5,8 +5,13 @@
 //! Legacy entries with only `index` + `actuation_x10` remain readable via
 //! `#[serde(default)]`.
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
+
+const MATRIX_ROWS: u8 = 6;
+const MATRIX_COLS: u8 = 22;
+const TRAVEL_X10_MIN: u16 = 1;
+const TRAVEL_X10_MAX: u16 = 40;
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct MagneticProfile {
@@ -53,7 +58,75 @@ pub struct KeySetting {
     pub qt_release_x10: Option<u16>,
 }
 
+impl KeySetting {
+    /// Validate matrix coordinates, firmware mode byte, and travel bounds.
+    pub fn validate(&self) -> Result<()> {
+        match (self.row, self.col) {
+            (Some(r), Some(c)) => {
+                if r >= MATRIX_ROWS || c >= MATRIX_COLS {
+                    bail!(
+                        "key {} matrix cell ({r}, {c}) out of range (rows 0..{MATRIX_ROWS}, cols 0..{MATRIX_COLS})",
+                        self.index
+                    );
+                }
+            }
+            (None, None) => {}
+            _ => bail!("key {} must specify both row and col, or neither", self.index),
+        }
+        if let Some(m) = self.mode {
+            if !matches!(m, 0x00 | 0x01 | 0x0c | 0x0d) {
+                bail!(
+                    "key {} invalid mode 0x{m:02x} (expected 0x00, 0x01, 0x0c, or 0x0d)",
+                    self.index
+                );
+            }
+        }
+        if !(TRAVEL_X10_MIN..=TRAVEL_X10_MAX).contains(&self.actuation_x10) {
+            bail!(
+                "key {} actuation_x10 must be {TRAVEL_X10_MIN}..={TRAVEL_X10_MAX} (got {})",
+                self.index,
+                self.actuation_x10
+            );
+        }
+        if let Some(r) = self.reset_x10 {
+            if !(TRAVEL_X10_MIN..=TRAVEL_X10_MAX).contains(&r) {
+                bail!(
+                    "key {} reset_x10 must be {TRAVEL_X10_MIN}..={TRAVEL_X10_MAX} (got {r})",
+                    self.index
+                );
+            }
+        }
+        if let Some(qp) = self.qt_press_x10 {
+            if qp > TRAVEL_X10_MAX {
+                bail!(
+                    "key {} qt_press_x10 must be 0..={TRAVEL_X10_MAX} (got {qp})",
+                    self.index
+                );
+            }
+        }
+        if let Some(qr) = self.qt_release_x10 {
+            if qr > TRAVEL_X10_MAX {
+                bail!(
+                    "key {} qt_release_x10 must be 0..={TRAVEL_X10_MAX} (got {qr})",
+                    self.index
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
 impl MagneticProfile {
+    /// Validate every key setting across all layers.
+    pub fn validate(&self) -> Result<()> {
+        for layer in &self.layers {
+            for k in &layer.keys {
+                k.validate()?;
+            }
+        }
+        Ok(())
+    }
+
     /// Single-layer "Magnetic" profile from flat `(key, trigger, reset)` triples.
     pub fn from_keymap(name: impl Into<String>, keys: &[(u8, u16, u16)]) -> Self {
         Self {
@@ -138,7 +211,10 @@ pub fn to_xml(p: &MagneticProfile) -> Result<String> {
 }
 
 pub fn from_xml(s: &str) -> Result<MagneticProfile> {
-    Ok(quick_xml::de::from_str(s)?)
+    let trimmed = s.trim_start_matches('\u{feff}');
+    let profile: MagneticProfile = quick_xml::de::from_str(trimmed)?;
+    profile.validate()?;
+    Ok(profile)
 }
 
 #[cfg(test)]
@@ -191,5 +267,66 @@ mod tests {
         assert_eq!(p.layers[0].keys[0].qt_release_x10, Some(1));
         assert!(p.layers[0].keys[0].rapid_trigger);
         assert_eq!(p.keymap(), vec![(17, 2, 2), (46, 15, 15)]);
+    }
+
+    #[test]
+    fn xml_escaping_and_bom_roundtrip() {
+        let mut p = MagneticProfile::example();
+        p.name = "A & B <test> \"q\" 's'".into();
+        p.layers[0].name = "Layer <1> & 2".into();
+        let xml = to_xml(&p).unwrap();
+        assert!(xml.contains("&amp;"));
+        assert!(xml.contains("&lt;"));
+        let back = from_xml(&format!("\u{feff}{xml}")).unwrap();
+        assert_eq!(p, back);
+    }
+
+    #[test]
+    fn esc_qt_zero_roundtrips_accurately() {
+        let p = MagneticProfile {
+            name: "esc".into(),
+            layers: vec![Layer {
+                name: "Magnetic".into(),
+                keys: vec![KeySetting {
+                    index: 1,
+                    row: Some(1),
+                    col: Some(0),
+                    mode: Some(0x0c),
+                    actuation_x10: 20,
+                    reset_x10: Some(20),
+                    rapid_trigger: true,
+                    qt_press_x10: Some(0),
+                    qt_release_x10: Some(0),
+                }],
+            }],
+        };
+        assert_eq!(from_xml(&to_xml(&p).unwrap()).unwrap(), p);
+    }
+
+    #[test]
+    fn from_xml_rejects_invalid_matrix_mode_and_travel_ranges() {
+        let bad_cases = [
+            // row out of range
+            "<MagneticProfile><layers><keys><index>1</index><row>6</row><col>0</col><actuation_x10>20</actuation_x10></keys></layers></MagneticProfile>",
+            // col out of range
+            "<MagneticProfile><layers><keys><index>1</index><row>1</row><col>22</col><actuation_x10>20</actuation_x10></keys></layers></MagneticProfile>",
+            // unpaired row without col
+            "<MagneticProfile><layers><keys><index>1</index><row>1</row><actuation_x10>20</actuation_x10></keys></layers></MagneticProfile>",
+            // invalid mode byte
+            "<MagneticProfile><layers><keys><index>1</index><mode>2</mode><actuation_x10>20</actuation_x10></keys></layers></MagneticProfile>",
+            // actuation 0 / > 40
+            "<MagneticProfile><layers><keys><index>1</index><actuation_x10>0</actuation_x10></keys></layers></MagneticProfile>",
+            "<MagneticProfile><layers><keys><index>1</index><actuation_x10>41</actuation_x10></keys></layers></MagneticProfile>",
+            // reset 0
+            "<MagneticProfile><layers><keys><index>1</index><actuation_x10>20</actuation_x10><reset_x10>0</reset_x10></keys></layers></MagneticProfile>",
+            // qt > 40
+            "<MagneticProfile><layers><keys><index>1</index><actuation_x10>20</actuation_x10><qt_press_x10>41</qt_press_x10></keys></layers></MagneticProfile>",
+            // non-numeric / truncated
+            "<MagneticProfile><layers><keys><index>1</index><actuation_x10>abc</actuation_x10></keys></layers></MagneticProfile>",
+            "<MagneticProfile><name>unclosed",
+        ];
+        for xml in bad_cases {
+            assert!(from_xml(xml).is_err(), "expected error for: {xml}");
+        }
     }
 }

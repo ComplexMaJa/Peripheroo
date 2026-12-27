@@ -51,6 +51,9 @@ pub const MODE_SEPARATE: u8 = 0x01;
 pub const MODE_RT: u8 = 0x0c;
 pub const MODE_RT_SEPARATE: u8 = 0x0d;
 
+const TRAVEL_X10_MIN: u8 = 1;
+const TRAVEL_X10_MAX: u8 = 40;
+
 /// Complete sensitivity record for one key cell (`(row, col)`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyRecord {
@@ -281,13 +284,23 @@ pub enum Command {
 impl Command {
     pub fn all() -> &'static [(u8, &'static str)] {
         &[
+            (0x04, "write key 1"),
+            (0x05, "write key 2"),
+            (0x06, "write media"),
+            (0x07, "keyboard RGB lighting"),
+            (0x08, "side / atmosphere lighting"),
+            (0x09, "custom per-key RGB"),
             (0x0B, "QN9080 recv / status"),
             (0x0D, "identity / build date"),
+            (0x0F, "LED stream"),
+            (0x13, "mouse key remap"),
+            (0x14, "system (sleep / Win lock / factory reset)"),
             (0x15, "token request"),
             (0x17, "light synchronize"),
             (0x18, "onboard download part A"),
             (0x19, "onboard download part B"),
             (0x21, "magnetic axis sensitivity & rapid trigger"),
+            (0x22, "senior key"),
         ]
     }
 }
@@ -369,6 +382,34 @@ pub fn magnetic_write_cell(row: u8, col: u8, rec: KeyRecord) -> Result<[u8; 64]>
 /// Write packet (`18 <mode>`) targeting multiple `(row, col)` cells in one
 /// matrix bitmap (matches `E-YOOSO.exe` `0046E2D0`).
 pub fn magnetic_write_cells(cells: &[(u8, u8)], rec: KeyRecord) -> Result<[u8; 64]> {
+    if !matches!(
+        rec.mode,
+        MODE_NORMAL | MODE_SEPARATE | MODE_RT | MODE_RT_SEPARATE
+    ) {
+        anyhow::bail!(
+            "invalid magnetic write mode 0x{:02x} (expected 0x00, 0x01, 0x0c, or 0x0d)",
+            rec.mode
+        );
+    }
+    if !(TRAVEL_X10_MIN..=TRAVEL_X10_MAX).contains(&rec.trigger_x10)
+        || !(TRAVEL_X10_MIN..=TRAVEL_X10_MAX).contains(&rec.reset_x10)
+    {
+        anyhow::bail!(
+            "trigger/reset out of range (expected {}..={} in 0.1mm, got {}/{})",
+            TRAVEL_X10_MIN,
+            TRAVEL_X10_MAX,
+            rec.trigger_x10,
+            rec.reset_x10
+        );
+    }
+    if rec.qt_press_x10 > TRAVEL_X10_MAX || rec.qt_release_x10 > TRAVEL_X10_MAX {
+        anyhow::bail!(
+            "qt_press/qt_release out of range (expected 0..={} in 0.1mm, got {}/{})",
+            TRAVEL_X10_MAX,
+            rec.qt_press_x10,
+            rec.qt_release_x10
+        );
+    }
     let mut r = magnetic_base();
     r[6] = rec.mode;
     for &(row, col) in cells {
@@ -660,7 +701,10 @@ pub mod session {
     }
 
     pub fn mm_to_x10(mm: f32) -> u8 {
-        (mm * 10.0).round() as u8
+        if !mm.is_finite() {
+            return 0;
+        }
+        (mm * 10.0).round().clamp(0.0, 255.0) as u8
     }
 
     #[derive(Default, Clone)]
@@ -710,7 +754,7 @@ pub mod session {
         for _ in 0..n {
             match t.read_timeout(&mut buf, 50) {
                 Ok(0) | Err(_) => break,
-                Ok(m) => tr.recv(&buf[..m]),
+                Ok(m) => tr.recv(&buf[..m.min(buf.len())]),
             }
         }
     }
@@ -728,6 +772,7 @@ pub mod session {
                 match t.read_timeout(&mut buf, 50) {
                     Ok(0) | Err(_) => break,
                     Ok(m) => {
+                        let m = m.min(buf.len());
                         tr.recv(&buf[..m]);
                         ingest_summary_packet(&mut summary, &buf[..m]);
                     }
@@ -762,9 +807,11 @@ pub mod session {
             if rem.is_zero() {
                 break;
             }
-            match t.read_timeout(&mut buf, rem.as_millis() as i32) {
+            let wait_ms = rem.as_millis().clamp(1, i32::MAX as u128) as i32;
+            match t.read_timeout(&mut buf, wait_ms) {
                 Ok(0) => continue,
                 Ok(m) => {
+                    let m = m.min(buf.len());
                     tr.recv(&buf[..m]);
                     if let Some(res) = parse_calibrated_answer(&buf[..m]) {
                         return Ok(res);
@@ -786,9 +833,11 @@ pub mod session {
             if rem.is_zero() {
                 break;
             }
-            match t.read_timeout(&mut buf, rem.as_millis() as i32) {
+            let wait_ms = rem.as_millis().clamp(1, i32::MAX as u128) as i32;
+            match t.read_timeout(&mut buf, wait_ms) {
                 Ok(0) => continue,
                 Ok(m) => {
+                    let m = m.min(buf.len());
                     tr.recv(&buf[..m]);
                     if let Some((s, v)) = parse_scalar_answer(&buf[..m]) {
                         if s == sub {
@@ -839,7 +888,7 @@ pub mod session {
             match t.read_timeout(&mut buf, 20) {
                 Ok(0) | Err(_) => empties += 1,
                 Ok(m) => {
-                    tr.recv(&buf[..m]);
+                    tr.recv(&buf[..m.min(buf.len())]);
                     empties = 0;
                 }
             }
@@ -856,9 +905,11 @@ pub mod session {
                 if remaining.is_zero() {
                     break;
                 }
-                match t.read_timeout(&mut buf, remaining.as_millis() as i32) {
+                let wait_ms = remaining.as_millis().clamp(1, i32::MAX as u128) as i32;
+                match t.read_timeout(&mut buf, wait_ms) {
                     Ok(0) => continue,
                     Ok(m) => {
+                        let m = m.min(buf.len());
                         tr.recv(&buf[..m]);
                         if let Some(rec) = parse_answer_record(&buf[..m]) {
                             return Ok(rec);
@@ -1427,5 +1478,60 @@ mod tests {
         assert_eq!(&cc[..8], &[0x01, 0x21, 0x00, 0x00, 0x00, 0x18, 0x07, 0x01]);
         let cr = magnetic_cal_reset();
         assert_eq!(&cr[..7], &[0x01, 0x21, 0x00, 0x00, 0x00, 0x18, 0x03]);
+    }
+
+    #[test]
+    fn magnetic_write_cells_rejects_invalid_mode_and_travel_bounds() {
+        let bad_mode = KeyRecord {
+            mode: 0x02, // would emit an opener instead of a write
+            trigger_x10: 20,
+            reset_x10: 20,
+            qt_press_x10: 0,
+            qt_release_x10: 0,
+        };
+        assert!(magnetic_write_cells(&[(2, 2)], bad_mode).is_err());
+
+        let zero_trig = KeyRecord::normal(0, 20);
+        assert!(magnetic_write_cells(&[(2, 2)], zero_trig).is_err());
+
+        let high_reset = KeyRecord::normal(20, 41);
+        assert!(magnetic_write_cells(&[(2, 2)], high_reset).is_err());
+
+        let high_qt = KeyRecord::new(20, 20, true, 41, 1);
+        assert!(magnetic_write_cells(&[(2, 2)], high_qt).is_err());
+
+        // ESC-style QT=0.0mm with RT ON must remain allowed.
+        let esc_qt_zero = KeyRecord::new(20, 20, true, 0, 0);
+        assert!(magnetic_write_cells(&[(1, 0)], esc_qt_zero).is_ok());
+
+        // Empty slice and invalid mode fail in session::set_cells without writing.
+        let dev = FakeMatrixDevice::new();
+        let mut tr = session::Trace::default();
+        assert!(session::set_cells(&dev, &[], KeyRecord::normal(20, 20), &mut tr).is_err());
+        assert!(session::set_cells(&dev, &[(2, 2)], bad_mode, &mut tr).is_err());
+        assert!(tr.sent.is_empty());
+    }
+
+    #[test]
+    fn mm_to_x10_handles_nan_inf_and_negatives() {
+        assert_eq!(session::mm_to_x10(f32::NAN), 0);
+        assert_eq!(session::mm_to_x10(f32::INFINITY), 0);
+        assert_eq!(session::mm_to_x10(f32::NEG_INFINITY), 0);
+        assert_eq!(session::mm_to_x10(-1.5), 0);
+        assert_eq!(session::mm_to_x10(40.0), 255);
+        assert_eq!(session::mm_to_x10(0.1), 1);
+        assert_eq!(session::mm_to_x10(1.5), 15);
+        assert_eq!(session::mm_to_x10(4.0), 40);
+    }
+
+    #[test]
+    fn decode_names_lighting_and_system_commands() {
+        assert_eq!(decode_report("010701").unwrap().cmd_name, Some("keyboard RGB lighting"));
+        assert_eq!(decode_report("010801").unwrap().cmd_name, Some("side / atmosphere lighting"));
+        assert_eq!(decode_report("010900").unwrap().cmd_name, Some("custom per-key RGB"));
+        assert_eq!(
+            decode_report("011402").unwrap().cmd_name,
+            Some("system (sleep / Win lock / factory reset)")
+        );
     }
 }

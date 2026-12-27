@@ -285,9 +285,9 @@
 
   /* Device banner card (matches Peripheroo reference) */
   .device-banner {
-    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 14px; flex-wrap: nowrap;
     background: var(--surface); border-radius: 16px; padding: 12px 16px;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-card); min-height: 68px;
   }
   .device-thumb {
     width: 84px; height: 42px; border-radius: 9px; overflow: hidden;
@@ -295,16 +295,22 @@
     display: grid; place-items: center; flex-shrink: 0; padding: 4px;
   }
   .device-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 4px; }
-  .device-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .device-meta-top { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-  .device-meta h2 { margin: 0; font: 700 16.5px/1.15 var(--font-display); letter-spacing: -.01em; }
-  .device-meta .sub { font-size: 12.5px; color: var(--dim); }
+  .device-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+  .device-meta-top { display: flex; align-items: center; gap: 9px; flex-wrap: nowrap; min-width: 0; }
+  .device-meta h2 { margin: 0; font: 700 16.5px/1.15 var(--font-display); letter-spacing: -.01em; white-space: nowrap; }
+  .device-meta .sub { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dev-badge {
     font: 500 11.5px/1 var(--font-num); color: var(--accent-text);
     background: var(--accent-soft); padding: 4px 8px; border-radius: 999px;
+    flex-shrink: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .device-actions {
-    margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;
+  }
+  @media (max-width: 1020px) {
+    .device-banner { flex-wrap: wrap; }
+    .device-meta-top { flex-wrap: wrap; }
+    .device-actions { flex-wrap: wrap; margin-left: 0; }
   }
   .driver-select {
     font-size: 12.5px; padding: 6px 10px; border-radius: 10px;
@@ -339,9 +345,10 @@
 
   /* Two-column main editor (Board + Inspector) */
   .editor-grid {
-    display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 14px; align-items: start;
+    display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start;
   }
-  @media (max-width: 1180px) { .editor-grid { grid-template-columns: 1fr; } }
+  .editor-grid > * { min-width: 0; }
+  @media (max-width: 1040px) { .editor-grid { grid-template-columns: 1fr; } }
 
   .board-toolbar {
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
@@ -623,8 +630,9 @@
    * Secondary Feature Studios (Lighting, Key Config, Senior, Macros, Perf,
    * Mouse, Gamepad, Profiles, Settings, About)
    * ---------------------------------------------------------------------- */
-  .studio-grid { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 14px; align-items: start; }
-  @media (max-width: 1180px) { .studio-grid { grid-template-columns: 1fr; } }
+  .studio-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+  .studio-grid > * { min-width: 0; }
+  @media (max-width: 1040px) { .studio-grid { grid-template-columns: 1fr; } }
   .cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   @media (max-width: 960px) { .cards-2, .cards-3 { grid-template-columns: 1fr; } }
@@ -1255,7 +1263,7 @@
                 Keyboard Light
                 <span class="pill local" id="lightStatusPill">Live preview · local preset</span>
                 <span class="spacer"></span>
-                <button id="lightReadBtn" class="btn sm">Read from board</button>
+                <button id="lightReadBtn" class="btn sm" disabled>Read from board</button>
                 <button id="lightResetBtn" class="btn sm ghost">Reset colors</button>
               </h3>
               <div class="rgb-stage">
@@ -1318,12 +1326,12 @@
             <div class="slider-block" style="border-top:1px solid var(--line); padding-top:10px">
               <div class="slider-head"><label for="sideMode">Side light mode</label>
                 <select id="sideMode">
-                  <option>Static</option><option>Neon</option><option selected>Breath</option><option>Wave</option><option>Collision</option><option>Close</option>
+                  <option value="Static">Static</option><option value="Neon">Neon</option><option value="Breath" selected>Breath</option><option value="Wave">Wave</option><option value="Collision">Collision</option><option value="Close">Close</option>
                 </select>
               </div>
               <div class="slider-head" style="margin-top:8px"><label for="lightSleep">Light sleep</label>
                 <select id="lightSleep">
-                  <option value="0">Never</option><option value="1">1 min</option><option value="3">3 min</option><option value="5" selected>5 min</option><option value="10">10 min</option><option value="30">30 min</option>
+                  <option value="60" selected>1 min</option><option value="180">3 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option>
                 </select>
               </div>
             </div>
@@ -1331,7 +1339,7 @@
               <button id="lightApplyBtn" class="btn primary" data-testid="apply-lighting">Apply</button>
               <button id="lightResetBtn2" class="btn">Reset</button>
             </div>
-            <p class="hint">In <b>Custom</b> mode, click keys on the keyboard image to paint colors. Clicking <b>Apply</b> pushes live RGB (<code>0x07</code>/<code>0x08</code>/<code>0x09</code>) when connected in Server mode.</p>
+            <p class="hint">In <b>Custom</b> mode, click keys on the keyboard image to paint colors. Clicking <b>Apply</b> pushes live RGB (<code>0x07</code>/<code>0x08</code>/<code>0x09</code>) when connected via Native/Server, WebHID, or Simulated mode.</p>
           </aside>
         </div>
       </div>
@@ -1507,7 +1515,7 @@
             <h3 class="card-title">Keyboard Utilities <span class="pill ok">Live protocol</span></h3>
             <div class="switch-row" style="border-top:0; margin-top:0; padding-top:0">
               <label for="winLockToggle">Win Lock (disable Win key)</label>
-              <label class="switch"><input type="checkbox" id="winLockToggle"><span></span></label>
+              <label class="switch"><input type="checkbox" id="winLockToggle" disabled><span></span></label>
             </div>
             <div class="slider-block">
               <div class="slider-head"><label for="kbSleep">Light-off idle timeout</label>
@@ -1558,7 +1566,7 @@
           <button id="mouseConnectBtn" class="btn primary">Connect Gm3</button>
           <button id="mouseDisconnectBtn" class="btn hidden">Disconnect</button>
           <button id="mouseRefreshBtn" class="btn" disabled>Read</button>
-          <button id="mouseScanBtn" class="btn ghost sm">WebHID</button>
+          <button id="mouseScanBtn" class="btn ghost sm" title="Probe HID VID:PID only — live LEOBOG Gm3 tuning requires Native/Server hidapi">Probe VID:PID</button>
         </div>
       </div>
 
@@ -1632,7 +1640,7 @@
             <button id="mouseApplyBtn" class="btn primary" disabled>Apply</button>
             <button id="mouseReadBtn2" class="btn" disabled>Read</button>
           </div>
-          <p class="hint">Matches <code>OemDrv.exe</code> <code>0x44</code>/<code>0x04</code> 400-byte config block verbatim (unknown bytes preserved).</p>
+          <p class="hint">Matches <code>OemDrv.exe</code> <code>0x44</code>/<code>0x04</code> 400-byte config block verbatim (unknown bytes preserved). Requires Native/Server hidapi driver.</p>
         </aside>
       </div>
 
@@ -2042,17 +2050,18 @@
     <!-- ==================== ABOUT SECTION ==================== -->
     <section id="sec-about" class="section hidden">
       <div class="page-head">
-        <div><h1>About Peripheroo</h1><p>Open-source Rust + WebHID peripheral hub for E-YOOSO magnetic keyboards and beyond.</p></div>
+        <div><h1>About Peripheroo <span class="pill ok" style="vertical-align:middle; font-size:12px">v1.0.0</span></h1><p>Open-source Rust + WebHID peripheral hub for E-YOOSO magnetic keyboards, LEOBOG Gm3 mice, and gamepads.</p></div>
       </div>
       <div class="cards-2">
         <div class="card">
           <h3 class="card-title">Capability Matrix</h3>
           <div class="list-stack">
-            <div class="list-row"><div class="meta"><b>Actuation &amp; Rapid Trigger (61 keys)</b><small>6×22 matrix read/write, modes 0x00/0x01/0x0c/0x0d, batch writes, read-back verify</small></div><span class="pill ok">Live</span></div>
-            <div class="list-row"><div class="meta"><b>Polling Rate, Scan Speed &amp; Calibration</b><small>18 09 / 18 0a queries &amp; writes, 18 08 bitmap query, 18 03 reset</small></div><span class="pill ok">Live</span></div>
+            <div class="list-row"><div class="meta"><b>Actuation &amp; Rapid Trigger (61 keys)</b><small>6×22 matrix read/write, modes 0x00/0x01/0x0c/0x0d, batch writes, read-back verify (Native/Server, WebHID, Sim)</small></div><span class="pill ok">Live</span></div>
+            <div class="list-row"><div class="meta"><b>RGB Lighting, Side Light &amp; Custom Per-Key</b><small>18 KB modes (<code>0x07</code>), 6 side modes (<code>0x08</code>), 8-page custom RGB (<code>0x09</code>) in Native/Server, WebHID, and Sim</small></div><span class="pill ok">Live</span></div>
+            <div class="list-row"><div class="meta"><b>Polling Rate, Scan Speed, Calibration &amp; System</b><small><code>18 09</code> / <code>18 0a</code> / <code>18 08</code> / <code>18 03</code> plus <code>0x14</code> sleep, Win Lock, and factory reset across all transports</small></div><span class="pill ok">Live</span></div>
+            <div class="list-row"><div class="meta"><b>LEOBOG Gm3 Mouse Hub</b><small>520B Feature Report (<code>0x44</code>/<code>0x04</code>/<code>0x41</code>/<code>0x01</code>/<code>0x06</code>) for DPI, polling, debounce, buttons &amp; lighting via Native/Server hidapi (WebHID button probes VID:PID only)</small></div><span class="pill ok">Live · hidapi</span></div>
             <div class="list-row"><div class="meta"><b>Gamepad Tester &amp; Rumble</b><small>Browser Gamepad API — slots, raw meters, circularity trace, controller map, vibration</small></div><span class="pill ok">Live</span></div>
-            <div class="list-row"><div class="meta"><b>Lighting, Key Config, Senior Keys, Macros</b><small>Full E-YOOSO feature suite with live RGB preview &amp; local persistence</small></div><span class="pill local">Local preset</span></div>
-            <div class="list-row"><div class="meta"><b>Mouse Hub</b><small>DPI, polling, LOD, buttons, lighting &amp; WebHID device probe</small></div><span class="pill local">Profile studio</span></div>
+            <div class="list-row"><div class="meta"><b>Key Config, Senior Keys &amp; Macros</b><small>Local profile editors persisted in localStorage (firmware write UI pending)</small></div><span class="pill local">Local preset</span></div>
           </div>
         </div>
         <div class="card">
@@ -2258,6 +2267,153 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const sameRec = (a, b) => a && b && a.mode === b.mode && a.t === b.t && a.r === b.r && a.qp === b.qp && a.qr === b.qr;
 const fmt = v => (v / 10).toFixed(1);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const HTML_ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escHtml = s => String(s ?? "").replace(/[&<>"']/g, c => HTML_ESC[c]);
+const isPlainObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
+const isIntStr = s => /^\d+$/.test(String(s ?? "").trim());
+const isValidHex = s => /^#?[0-9a-fA-F]{6}$/.test(String(s ?? "").trim());
+const normHex = (s, fb = "#ff0000") => {
+  const t = String(s ?? "").trim().replace(/^#/, "");
+  return /^[0-9a-fA-F]{6}$/.test(t) ? "#" + t.toLowerCase() : fb;
+};
+const parseRgbHex = s => {
+  const t = String(s ?? "").trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(t)) throw new Error(`color must be #RRGGBB (got ${String(s)})`);
+  return [parseInt(t.slice(0, 2), 16), parseInt(t.slice(2, 4), 16), parseInt(t.slice(4, 6), 16)];
+};
+const rgbToHex = (r, g, b) => "#" + [r, g, b].map(x => clamp(x | 0, 0, 255).toString(16).padStart(2, "0")).join("");
+const isNativeApp = () => typeof window !== "undefined" && window.__PERIPHEROO_NATIVE__ === true;
+const driverLabel = () => isNativeApp() ? "Native (hidapi)" : "Server (hidapi)";
+const validModeByte = m => m === MODE_NORMAL || m === MODE_SEPARATE || m === MODE_RT || m === MODE_RT_SEPARATE;
+
+// Lighting & system packet builders / parsers (mirrors eyooso-protocol/src/lighting.rs)
+const CMD_KB_LIGHT = 0x07;
+const CMD_SIDE_LIGHT = 0x08;
+const CMD_CUSTOM_LIGHT = 0x09;
+const CMD_SYSTEM = 0x14;
+const currentMsTag = () => Date.now() & 0xffff;
+const pkKbLightQuery = () => pkt(CMD_KB_LIGHT, [[2, 0x01]]);
+const pkSideLightQuery = () => pkt(CMD_SIDE_LIGHT, [[2, 0x01]]);
+function buildLightWrite(cmd, lenByte, cfg, msTag) {
+  const r = new Uint8Array(64);
+  r[0] = 0x01;
+  r[1] = cmd;
+  r[5] = lenByte;
+  r[6] = cfg.mode & 0xff;
+  r[7] = clamp(cfg.brightness, 1, 5) - 1;
+  r[8] = clamp(cfg.speed, 1, 5) - 1;
+  r[9] = cfg.r & 0xff;
+  r[10] = cfg.g & 0xff;
+  r[11] = cfg.b & 0xff;
+  r[12] = (cfg.bg_r || 0) & 0xff;
+  r[13] = (cfg.bg_g || 0) & 0xff;
+  r[14] = (cfg.bg_b || 0) & 0xff;
+  r[15] = (cfg.dirOpt || 0) & 0xff;
+  r[16] = cfg.mode === 0 ? 0 : (cfg.colorful ? 1 : 0);
+  r[17] = (cfg.extra || 0) & 0xff;
+  r[62] = (msTag >> 8) & 0xff;
+  r[63] = msTag & 0xff;
+  return r;
+}
+const pkKbLightWrite = (cfg, msTag) => buildLightWrite(CMD_KB_LIGHT, 0x0e, cfg, msTag);
+const pkSideLightWrite = (cfg, msTag) => buildLightWrite(CMD_SIDE_LIGHT, 0x0d, cfg, msTag);
+function pkCustomLightPage(profileIdx, page, rgbBytes) {
+  if (!Number.isInteger(page) || page < 0 || page > 7) throw new Error(`custom RGB page must be 0..=7 (got ${page})`);
+  if (rgbBytes.length > 54) throw new Error(`custom RGB page payload exceeds 54 bytes (got ${rgbBytes.length})`);
+  if (rgbBytes.length % 3 !== 0) throw new Error(`custom RGB page payload length must be a multiple of 3 (got ${rgbBytes.length})`);
+  const r = new Uint8Array(64);
+  r[0] = 0x01;
+  r[1] = CMD_CUSTOM_LIGHT;
+  r[2] = profileIdx & 0xff;
+  r[3] = 0x00;
+  r[4] = page & 0xff;
+  r[5] = rgbBytes.length;
+  r.set(rgbBytes, 6);
+  return r;
+}
+function buildCustomLightPages(profileIdx, colors) {
+  const flat = new Uint8Array(MATRIX_ROWS * MATRIX_COLS * 3);
+  if (isPlainObj(colors)) {
+    for (const [k, v] of Object.entries(colors)) {
+      const parts = k.split(",");
+      if (parts.length !== 2 || !isIntStr(parts[0]) || !isIntStr(parts[1])) {
+        throw new Error(`invalid custom RGB key ${JSON.stringify(k)} (expected "row,col")`);
+      }
+      const r = Number(parts[0]), c = Number(parts[1]);
+      if (r < 0 || r >= MATRIX_ROWS || c < 0 || c >= MATRIX_COLS) {
+        throw new Error(`custom RGB cell (${r},${c}) out of range`);
+      }
+      const rgb = parseRgbHex(v);
+      const off = (r * MATRIX_COLS + c) * 3;
+      flat[off] = rgb[0]; flat[off + 1] = rgb[1]; flat[off + 2] = rgb[2];
+    }
+  }
+  const pages = [];
+  for (let page = 0, off = 0; off < flat.length; page++, off += 54) {
+    pages.push(pkCustomLightPage(profileIdx, page, flat.subarray(off, Math.min(off + 54, flat.length))));
+  }
+  return pages;
+}
+const pkQuerySleep = () => pkt(CMD_SYSTEM, [[2, 0x02], [5, 0x01]]);
+function pkSetSleep(lightSleepSec, deepSleepSec, extra = 0) {
+  const ls = clamp(Math.round(lightSleepSec), 0, 0xffff);
+  const ds = clamp(Math.round(deepSleepSec), 0, 0xffff);
+  return pkt(CMD_SYSTEM, [
+    [2, 0x01], [5, 0x01],
+    [9, (ls >> 8) & 0xff], [10, ls & 0xff],
+    [11, (ds >> 8) & 0xff], [12, ds & 0xff],
+    [13, extra & 0xff],
+  ]);
+}
+const pkSetWinLock = (lockWin, lockAltTab = 0, lockAltF4 = 0, extra = 0) =>
+  pkt(CMD_SYSTEM, [
+    [2, 0x00], [5, 0x01],
+    [13, lockWin ? 1 : 0], [14, lockAltTab ? 1 : 0],
+    [15, extra & 0xff], [16, lockAltF4 ? 1 : 0],
+  ]);
+const pkFactoryReset = () => pkt(CMD_SYSTEM, [[5, 0x01], [6, 0x01]]);
+function normalizeLightCfg(req, maxMode, defaultDir) {
+  const mode = Number(req.mode);
+  if (!Number.isInteger(mode) || mode < 0 || mode > maxMode) {
+    throw new Error(`mode must be 0..=${maxMode} (got ${req.mode})`);
+  }
+  const [r, g, b] = req.color != null ? parseRgbHex(req.color) : [req.r ?? 255, req.g ?? 0, req.b ?? 0];
+  const [bg_r, bg_g, bg_b] = req.bgColor != null ? parseRgbHex(req.bgColor) : [req.bg_r ?? 0, req.bg_g ?? 0, req.bg_b ?? 0];
+  const briRaw = Number(req.brightness ?? 5);
+  const spdRaw = Number(req.speed ?? 3);
+  const dirRaw = Number(req.dirOpt ?? defaultDir);
+  const extRaw = Number(req.extra ?? 0);
+  return {
+    mode,
+    brightness: Number.isFinite(briRaw) ? clamp(Math.round(briRaw), 1, 5) : 5,
+    speed: Number.isFinite(spdRaw) ? clamp(Math.round(spdRaw), 1, 5) : 3,
+    r, g, b, bg_r, bg_g, bg_b,
+    dirOpt: Number.isFinite(dirRaw) ? (Math.round(dirRaw) & 0xff) : defaultDir,
+    colorful: mode === 0 ? 0 : (req.colorful ? 1 : 0),
+    extra: Number.isFinite(extRaw) ? (Math.round(extRaw) & 0xff) : 0,
+  };
+}
+function parseLightAnswer(cmd, d) {
+  if (!d || d.length < 18 || d[0] !== 0x01 || d[1] !== cmd || d[5] !== 0x0c) return null;
+  return {
+    mode: d[6],
+    brightness: Math.min(5, d[7] + 1),
+    speed: Math.min(5, d[8] + 1),
+    r: d[9], g: d[10], b: d[11],
+    bg_r: d[12], bg_g: d[13], bg_b: d[14],
+    color: rgbToHex(d[9], d[10], d[11]),
+    bgColor: rgbToHex(d[12], d[13], d[14]),
+    dirOpt: d[15],
+    colorful: d[16] !== 0,
+    extra: d[17],
+  };
+}
+const parseKbLightAnswer = d => parseLightAnswer(CMD_KB_LIGHT, d);
+const parseSideLightAnswer = d => parseLightAnswer(CMD_SIDE_LIGHT, d);
+const parseSleepAnswer = d =>
+  (d && d.length >= 13 && d[0] === 0x01 && d[1] === CMD_SYSTEM && d[2] === 0x02)
+    ? { lightSleepSec: (d[9] << 8) | d[10], deepSleepSec: (d[11] << 8) | d[12] }
+    : null;
 
 function loadLS(key, fallback) {
   try {
@@ -2284,7 +2440,7 @@ function normalizeReport(d, reportId) {
   const f = new Uint8Array(64);
   if (reportId === 0x01 && d.length <= 63) { f[0] = 0x01; f.set(d.subarray(0, 63), 1); return f; }
   if (reportId === 0x00 && d.length >= 1 && d[0] === 0x01) { f.set(d.subarray(0, Math.min(64, d.length))); return f; }
-  if (d.length >= 2 && d[0] === 0x01 && (d[1] === 0x21 || d[1] === 0x0d || d[1] === 0x15)) { f.set(d.subarray(0, Math.min(64, d.length))); return f; }
+  if (d.length >= 2 && d[0] === 0x01 && (d[1] === 0x21 || d[1] === 0x0d || d[1] === 0x15 || d[1] === 0x07 || d[1] === 0x08 || d[1] === 0x09 || d[1] === 0x14)) { f.set(d.subarray(0, Math.min(64, d.length))); return f; }
   if (d.length >= 1 && d[0] === 0x21 && d.length <= 63) { f[0] = 0x01; f.set(d.subarray(0, 63), 1); return f; }
   return d;
 }
@@ -2405,6 +2561,73 @@ class HidSession {
     await this._send(pkCommit());
     await sleep(150 * this.ts); await this._drain(6);
   }
+  async _sendAndParse(p, parse, what) {
+    await this._quietDrain();
+    await this._send(p);
+    this.trace.notes.push(`tx ${what}: ${hex(p.subarray(0, 18))}`);
+    const deadline = Date.now() + Math.max(80, 600 * this.ts);
+    while (Date.now() < deadline) {
+      const d = await this._read(Math.max(25, 50 * this.ts)); if (!d) continue;
+      const v = parse(d);
+      if (v) return v;
+    }
+    throw new Error(`no answer for ${what}`);
+  }
+  async getKbLight() {
+    return this._sendAndParse(pkKbLightQuery(), parseKbLightAnswer, "kb-light-query");
+  }
+  async getSideLight() {
+    return this._sendAndParse(pkSideLightQuery(), parseSideLightAnswer, "side-light-query");
+  }
+  async setKbLight(cfg) {
+    const p = pkKbLightWrite(cfg, currentMsTag());
+    await this._send(p);
+    this.trace.notes.push(`tx kb-light mode=${cfg.mode} bri=${cfg.brightness} spd=${cfg.speed} rgb=${rgbToHex(cfg.r, cfg.g, cfg.b)} dir=${cfg.dirOpt} col=${cfg.colorful}`);
+    await sleep(120 * this.ts);
+    return this.getKbLight();
+  }
+  async setSideLight(cfg) {
+    const p = pkSideLightWrite(cfg, currentMsTag());
+    await this._send(p);
+    this.trace.notes.push(`tx side-light mode=${cfg.mode} bri=${cfg.brightness} spd=${cfg.speed} rgb=${rgbToHex(cfg.r, cfg.g, cfg.b)} dir=${cfg.dirOpt} col=${cfg.colorful}`);
+    await sleep(120 * this.ts);
+    return this.getSideLight();
+  }
+  async setCustomLight(colors, brightness) {
+    const pages = buildCustomLightPages(0, colors);
+    for (let i = 0; i < pages.length; i++) {
+      await this._send(pages[i]);
+      this.trace.notes.push(`tx custom-light page ${i}/${pages.length} (${pages[i][5]}B)`);
+      await sleep(25 * this.ts);
+    }
+    const customCfg = { mode: 17, brightness: clamp(Math.round(brightness || 5), 1, 5), speed: 3, r: 255, g: 255, b: 255, bg_r: 0, bg_g: 0, bg_b: 0, dirOpt: 0, colorful: 0, extra: 0 };
+    await this._send(pkKbLightWrite(customCfg, currentMsTag()));
+    await sleep(120 * this.ts);
+    await this._quietDrain();
+  }
+  async getSleep() {
+    return this._sendAndParse(pkQuerySleep(), parseSleepAnswer, "get-sleep");
+  }
+  async setSleep(lightSleepSec, deepSleepSec) {
+    const p = pkSetSleep(lightSleepSec, deepSleepSec, 0);
+    await this._send(p);
+    this.trace.notes.push(`tx set-sleep light=${lightSleepSec}s deep=${deepSleepSec}s`);
+    await sleep(120 * this.ts);
+    return this.getSleep();
+  }
+  async setWinLock(lockWin, lockAltTab = false, lockAltF4 = false) {
+    const p = pkSetWinLock(lockWin, lockAltTab, lockAltF4, 0);
+    await this._send(p);
+    this.trace.notes.push(`tx win-lock win=${!!lockWin} alt_tab=${!!lockAltTab} alt_f4=${!!lockAltF4}`);
+    await sleep(120 * this.ts);
+    await this._quietDrain();
+  }
+  async factoryReset() {
+    await this._send(pkFactoryReset());
+    this.trace.notes.push("tx factory-reset (0x14 01 01)");
+    await sleep(200 * this.ts);
+    await this._quietDrain();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2432,6 +2655,14 @@ class FakeHidDevice {
     ];
     for (const [r, c, mode, t, rel, qp, qr] of snap) this.cells.set(rcKey(r, c), { mode, t, r: rel, qp, qr });
     this.speed = 3; this.rate = 8;
+    this.kbLight = { mode: 2, brightness: 5, speed: 3, r: 255, g: 0, b: 0, bg_r: 0, bg_g: 0, bg_b: 0, dirOpt: 5, colorful: 1, extra: 0 };
+    this.sideLight = { mode: 2, brightness: 4, speed: 4, r: 255, g: 0, b: 0, bg_r: 0, bg_g: 0, bg_b: 0, dirOpt: 0, colorful: 1, extra: 0 };
+    this.customPages = new Map();
+    this.customFlat = new Uint8Array(MATRIX_ROWS * MATRIX_COLS * 3);
+    this.lightSleepSec = 60;
+    this.deepSleepSec = 1800;
+    this.winLock = { win: 0, altTab: 0, altF4: 0 };
+    this.factoryResets = 0;
     this.armed = new Set(); this.listeners = []; this.answerDelay = 3;
     this.collections = [{ outputReports: [{ reportId: 0x01 }] }];
   }
@@ -2455,6 +2686,54 @@ class FakeHidDevice {
       ans[0] = 0x01; ans[1] = 0x0D; ans[4] = 0x00; ans[5] = idStr.length;
       ans.set(new TextEncoder().encode(idStr), 6);
       this._emit(ans);
+    } else if (full[1] === CMD_KB_LIGHT) {
+      if (full[2] === 0x01) {
+        const l = this.kbLight;
+        this._emit(pkt(CMD_KB_LIGHT, [[5, 0x0c], [6, l.mode], [7, l.brightness - 1], [8, l.speed - 1], [9, l.r], [10, l.g], [11, l.b], [12, l.bg_r], [13, l.bg_g], [14, l.bg_b], [15, l.dirOpt], [16, l.colorful], [17, l.extra]]));
+      } else if (full[5] === 0x0e) {
+        this.kbLight = {
+          mode: full[6], brightness: Math.min(5, full[7] + 1), speed: Math.min(5, full[8] + 1),
+          r: full[9], g: full[10], b: full[11], bg_r: full[12], bg_g: full[13], bg_b: full[14],
+          dirOpt: full[15], colorful: full[6] === 0 ? 0 : full[16], extra: full[17],
+        };
+      }
+    } else if (full[1] === CMD_SIDE_LIGHT) {
+      if (full[2] === 0x01) {
+        const l = this.sideLight;
+        this._emit(pkt(CMD_SIDE_LIGHT, [[5, 0x0c], [6, l.mode], [7, l.brightness - 1], [8, l.speed - 1], [9, l.r], [10, l.g], [11, l.b], [12, l.bg_r], [13, l.bg_g], [14, l.bg_b], [15, l.dirOpt], [16, l.colorful], [17, l.extra]]));
+      } else if (full[5] === 0x0d) {
+        this.sideLight = {
+          mode: full[6], brightness: Math.min(5, full[7] + 1), speed: Math.min(5, full[8] + 1),
+          r: full[9], g: full[10], b: full[11], bg_r: full[12], bg_g: full[13], bg_b: full[14],
+          dirOpt: full[15], colorful: full[6] === 0 ? 0 : full[16], extra: full[17],
+        };
+      }
+    } else if (full[1] === CMD_CUSTOM_LIGHT) {
+      const page = full[4], len = Math.min(54, full[5]);
+      const chunk = full.slice(6, 6 + len);
+      this.customPages.set(page, chunk);
+      const off = page * 54;
+      if (off < this.customFlat.length) this.customFlat.set(chunk.subarray(0, Math.min(len, this.customFlat.length - off)), off);
+    } else if (full[1] === CMD_SYSTEM) {
+      if (full[2] === 0x02 && full[5] === 0x01) {
+        const ls = this.lightSleepSec, ds = this.deepSleepSec;
+        this._emit(pkt(CMD_SYSTEM, [[2, 0x02], [9, (ls >> 8) & 0xff], [10, ls & 0xff], [11, (ds >> 8) & 0xff], [12, ds & 0xff]]));
+      } else if (full[2] === 0x01 && full[5] === 0x01) {
+        this.lightSleepSec = (full[9] << 8) | full[10];
+        this.deepSleepSec = (full[11] << 8) | full[12];
+      } else if (full[2] === 0x00 && full[5] === 0x01 && full[6] === 0x01) {
+        this.factoryResets++;
+        for (const k of ALL_KEYS) this.cells.set(rcKey(k.row, k.col), { mode: 0x00, t: 20, r: 20, qp: 0, qr: 0 });
+        this.kbLight = { mode: 2, brightness: 5, speed: 3, r: 255, g: 0, b: 0, bg_r: 0, bg_g: 0, bg_b: 0, dirOpt: 5, colorful: 1, extra: 0 };
+        this.sideLight = { mode: 2, brightness: 4, speed: 4, r: 255, g: 0, b: 0, bg_r: 0, bg_g: 0, bg_b: 0, dirOpt: 0, colorful: 1, extra: 0 };
+        this.customPages.clear();
+        this.customFlat.fill(0);
+        this.lightSleepSec = 60;
+        this.deepSleepSec = 1800;
+        this.winLock = { win: 0, altTab: 0, altF4: 0 };
+      } else if (full[2] === 0x00 && full[5] === 0x01) {
+        this.winLock = { win: full[13], altTab: full[14], altF4: full[16] };
+      }
     } else if (full[1] === 0x21 && full[5] === 0x18) {
       const sub = full[6];
       if (sub === 0x04) this._emit(pkt(0x21, [[5, 0x02], [6, 0x04], [7, 0x28]]));
@@ -2514,6 +2793,14 @@ const transports = {
     async setRate(value) { const r = await api("/api/set-rate", "POST", { value }); if (!r.ok) throw new Error(r.error); return r; },
     async setSpeed(value) { const r = await api("/api/set-speed", "POST", { value }); if (!r.ok) throw new Error(r.error); return r; },
     async calReset() { const r = await api("/api/cal-reset", "POST"); if (!r.ok) throw new Error(r.error); return r; },
+    async getLight() { const r = await api("/api/get-light", "GET"); if (!r.ok) throw new Error(r.error); return r; },
+    async setLight(cfg) { const r = await api("/api/set-light", "POST", cfg); if (!r.ok) throw new Error(r.error); return r; },
+    async setSideLight(cfg) { const r = await api("/api/set-side-light", "POST", cfg); if (!r.ok) throw new Error(r.error); return r; },
+    async setCustomLight(colors, brightness) { const r = await api("/api/set-custom-light", "POST", { colors, brightness }); if (!r.ok) throw new Error(r.error); return r; },
+    async getSleep() { const r = await api("/api/get-sleep", "GET"); if (!r.ok) throw new Error(r.error); return r; },
+    async setSleep(lightSleepSec, deepSleepSec) { const r = await api("/api/set-sleep", "POST", { lightSleepSec, deepSleepSec }); if (!r.ok) throw new Error(r.error); return r; },
+    async setWinLock(lockWin, lockAltTab = false, lockAltF4 = false) { const r = await api("/api/set-win-lock", "POST", { lockWin, lockAltTab, lockAltF4 }); if (!r.ok) throw new Error(r.error); return r; },
+    async factoryReset() { const r = await api("/api/factory-reset", "POST", { confirm: true }); if (!r.ok) throw new Error(r.error); return r; },
     async readCells(cells) {
       const r = await api("/api/read-keys", "POST", { cells }); if (!r.ok) throw new Error(r.error);
       return { keys: r.keys.map(k => k.error ? k : serverRecToUi(k)), trace: r.trace };
@@ -2534,7 +2821,7 @@ const transports = {
   webhid: {
     label: "WebHID",
     async connect() {
-      if (!navigator.hid) throw new Error("WebHID is not available in this browser — use Server (hidapi)");
+      if (!navigator.hid) throw new Error(`WebHID is not available in this browser — use ${driverLabel()}`);
       let dev = (await navigator.hid.getDevices()).find(d => d.vendorId === VENDOR.vendorId && d.productId === VENDOR.productId && (d.collections || []).some(c => c.usagePage === VENDOR.usagePage));
       if (!dev) {
         const picked = await navigator.hid.requestDevice({ filters: [VENDOR] });
@@ -2558,6 +2845,51 @@ const transports = {
     async setRate(value) { const back = await hidEngine.setScalar(pkSetRate(value), pkQueryRate(), 0x09); return { ok: true, value: back, verified: back === value, trace: hidEngine.takeTrace() }; },
     async setSpeed(value) { const back = await hidEngine.setScalar(pkSetSpeed(value), pkQuerySpeed(), 0x0a); return { ok: true, value: back, verified: back === value, trace: hidEngine.takeTrace() }; },
     async calReset() { await hidEngine._send(pkCalReset()); await sleep(120); return { ok: true, trace: hidEngine.takeTrace() }; },
+    async getLight() {
+      const light = await hidEngine.getKbLight();
+      let sideLight = null;
+      try { sideLight = await hidEngine.getSideLight(); } catch {}
+      return { ok: true, light, sideLight, trace: hidEngine.takeTrace() };
+    },
+    async setLight(cfg) {
+      const want = normalizeLightCfg(cfg, 17, 5);
+      const back = await hidEngine.setKbLight(want);
+      const verified = back.mode === want.mode && back.brightness === want.brightness && back.speed === want.speed &&
+        back.r === want.r && back.g === want.g && back.b === want.b && (back.colorful ? 1 : 0) === want.colorful;
+      return { ok: true, light: back, verified, trace: hidEngine.takeTrace() };
+    },
+    async setSideLight(cfg) {
+      const want = normalizeLightCfg(cfg, 5, 0);
+      const back = await hidEngine.setSideLight(want);
+      const verified = back.mode === want.mode && back.brightness === want.brightness && back.speed === want.speed;
+      return { ok: true, sideLight: back, verified, trace: hidEngine.takeTrace() };
+    },
+    async setCustomLight(colors, brightness) {
+      await hidEngine.setCustomLight(colors, brightness);
+      return { ok: true, trace: hidEngine.takeTrace() };
+    },
+    async getSleep() {
+      const sl = await hidEngine.getSleep();
+      return { ok: true, lightSleepSec: sl.lightSleepSec, deepSleepSec: sl.deepSleepSec, trace: hidEngine.takeTrace() };
+    },
+    async setSleep(lightSleepSec, deepSleepSec) {
+      const ls = Math.round(Number(lightSleepSec));
+      const ds = Math.round(Number(deepSleepSec));
+      if (!Number.isFinite(ls) || ls < 10 || ls > 3600) throw new Error(`lightSleepSec must be 10..=3600 (got ${lightSleepSec})`);
+      if (!Number.isFinite(ds) || ds < 60 || ds > 7200) throw new Error(`deepSleepSec must be 60..=7200 (got ${deepSleepSec})`);
+      if (ls > ds) throw new Error("lightSleepSec must be <= deepSleepSec");
+      const back = await hidEngine.setSleep(ls, ds);
+      const verified = back.lightSleepSec === ls && back.deepSleepSec === ds;
+      return { ok: true, lightSleepSec: back.lightSleepSec, deepSleepSec: back.deepSleepSec, verified, trace: hidEngine.takeTrace() };
+    },
+    async setWinLock(lockWin, lockAltTab = false, lockAltF4 = false) {
+      await hidEngine.setWinLock(lockWin, lockAltTab, lockAltF4);
+      return { ok: true, trace: hidEngine.takeTrace() };
+    },
+    async factoryReset() {
+      await hidEngine.factoryReset();
+      return { ok: true, trace: hidEngine.takeTrace() };
+    },
     async readCells(cells) {
       const out = [];
       for (const { row, col } of cells) {
@@ -2592,6 +2924,14 @@ const transports = {
     setRate(v) { return transports.webhid.setRate(v); },
     setSpeed(v) { return transports.webhid.setSpeed(v); },
     calReset() { return transports.webhid.calReset(); },
+    getLight() { return transports.webhid.getLight(); },
+    setLight(c) { return transports.webhid.setLight(c); },
+    setSideLight(c) { return transports.webhid.setSideLight(c); },
+    setCustomLight(colors, bri) { return transports.webhid.setCustomLight(colors, bri); },
+    getSleep() { return transports.webhid.getSleep(); },
+    setSleep(ls, ds) { return transports.webhid.setSleep(ls, ds); },
+    setWinLock(w, at, af) { return transports.webhid.setWinLock(w, at, af); },
+    factoryReset() { return transports.webhid.factoryReset(); },
     readCells(cells) { return transports.webhid.readCells(cells); },
     setCells(cells, rec) { return transports.webhid.setCells(cells, rec); },
   },
@@ -2616,8 +2956,16 @@ const state = {
   section: "keyboard",
   kbTab: "actuation",
   boardView: "photo",
-  themePref: loadLS("pr_theme", "light"),
-  settings: loadLS("pr_settings", { autoRead: true, confirmBatch: true, defaultPhoto: true }),
+  themePref: (() => { const t = loadLS("pr_theme", "light"); return ["light", "dark", "system"].includes(t) ? t : "light"; })(),
+  settings: (() => {
+    const raw = loadLS("pr_settings", null);
+    const s = isPlainObj(raw) ? raw : {};
+    return {
+      autoRead: s.autoRead !== false,
+      confirmBatch: s.confirmBatch !== false,
+      defaultPhoto: s.defaultPhoto !== false,
+    };
+  })(),
 };
 
 function toast(msg) {
@@ -2639,6 +2987,7 @@ function applyTheme(pref) {
 }
 
 function setSection(name) {
+  if (name !== "keyboard" && typeof stopMacroRecording === "function") stopMacroRecording();
   state.section = name;
   if (name === "gamepad" && typeof gpPoll === "function") { gpPaintedKey = ""; gpFrame = null; gpPoll(); }
   else if (gpVib.mode !== "idle") gpStopVibration(true);
@@ -2648,6 +2997,7 @@ function setSection(name) {
 }
 
 function setKbTab(name) {
+  if (name !== "macros" && typeof stopMacroRecording === "function") stopMacroRecording();
   state.kbTab = name;
   document.querySelectorAll("[data-kbtab]").forEach(b => b.classList.toggle("active", b.dataset.kbtab === name));
   ["actuation", "lighting", "keymap", "senior", "macros", "performance"].forEach(t => {
@@ -2749,6 +3099,13 @@ function showDeviceInfo(info) {
   $("bannerSub").textContent = `61-key Matrix · USB 0416:7372 · rate ${info.rate ?? "—"} · speed ${info.speed ?? "—"}`;
 }
 
+function resetLightStatusPill() {
+  const lp = $("lightStatusPill");
+  if (!lp) return;
+  lp.className = "pill local";
+  lp.textContent = "Live preview · local preset";
+}
+
 function refreshControls() {
   const on = state.connected && !state.busy;
   $("connect").classList.toggle("hidden", state.connected);
@@ -2766,6 +3123,11 @@ function refreshControls() {
   $("perfSpeedApply").disabled = !on;
   $("perfCalQuery").disabled = !on;
   $("perfCalReset").disabled = !on;
+  $("perfSleepApply").disabled = !on;
+  $("perfSleepRead").disabled = !on;
+  $("perfFactoryResetBtn").disabled = !on;
+  $("winLockToggle").disabled = !on;
+  $("lightReadBtn").disabled = !on;
   $("mode").disabled = state.connected || state.busy;
   const dirtyCount = Object.keys(state.staged).length;
   $("dirtyBadge").classList.toggle("hidden", dirtyCount === 0);
@@ -2777,7 +3139,8 @@ function refreshControls() {
 function uiDropConnection(reason) {
   state.connected = false; state.sessionReady = false;
   showDeviceInfo(null);
-  setStatus(`<b class="err">disconnected</b> · ${reason}`);
+  resetLightStatusPill();
+  setStatus(`<b class="err">disconnected</b> · ${escHtml(reason)}`);
   log("disconnected: " + reason, "err");
   refreshControls();
 }
@@ -2785,12 +3148,13 @@ function uiDropConnection(reason) {
 async function withBusy(label, fn) {
   if (state.busy) return;
   state.busy = true; refreshControls();
-  setStatus(`<b class="warn">${label}</b>…`);
+  setStatus(`<b class="warn">${escHtml(label)}</b>…`);
   try { await fn(); }
   catch (e) {
-    log("error: " + (e.message || e), "err");
-    toast(String(e.message || e).slice(0, 80));
-    setStatus(`<b class="err">failed</b> · ${String(e.message || e).slice(0, 80)}`);
+    const msg = String(e.message || e);
+    log("error: " + msg, "err");
+    toast(msg.slice(0, 80));
+    setStatus(`<b class="err">failed</b> · ${escHtml(msg.slice(0, 80))}`);
   } finally { state.busy = false; refreshControls(); }
 }
 
@@ -2818,9 +3182,9 @@ function buildBoard() {
       d.dataset.rc = rc; d.dataset.key = String(cap.id); d.dataset.row = String(cap.row); d.dataset.col = String(cap.col);
       d.tabIndex = 0; d.setAttribute("role", "button");
       d.setAttribute("aria-label", `${cap.l} (row ${cap.row}, col ${cap.col})`);
-      const sub = cap.s ? ` <small>${cap.s}</small>` : "";
+      const sub = cap.s ? ` <small>${escHtml(cap.s)}</small>` : "";
       d.innerHTML =
-        `<div class="top"><span class="leg">${cap.l}${sub}</span><span class="rc">${cap.row},${cap.col}</span></div>` +
+        `<div class="top"><span class="leg">${escHtml(cap.l)}${sub}</span><span class="rc">${cap.row},${cap.col}</span></div>` +
         `<div class="bot"><span class="val unknown">—</span></div>` +
         `<div class="gauge"><i></i></div>`;
       const pick = e => {
@@ -2992,20 +3356,23 @@ $("connect").onclick = () => withBusy("connecting", async () => {
   state.connected = true;
   log(`connected (${transports[state.mode].label}): ${dev}`, "ok");
   await ensureSession();
-  if (state.mode === "server") {
-    try { await readLiveLighting(); } catch (e) { log(`lighting read skipped: ${e.message || e}`, "note"); }
-    try { await readLiveSleep(); } catch (e) { log(`sleep read skipped: ${e.message || e}`, "note"); }
-  }
+  try { await readLiveLighting(); } catch (e) { log(`lighting read skipped: ${e.message || e}`, "note"); }
+  try { await readLiveSleep(); } catch (e) { log(`sleep read skipped: ${e.message || e}`, "note"); }
   if (state.settings.autoRead !== false) await runReadAll();
   else setStatus("<b>connected</b>");
   refreshControls();
 });
 
 const doDisconnect = () => withBusy("disconnecting", async () => {
-  await transports[state.mode].disconnect();
-  state.connected = false; state.sessionReady = false;
-  showDeviceInfo(null); setStatus("not connected");
-  log("disconnected", "user"); refreshControls();
+  try { await transports[state.mode].disconnect(); }
+  finally {
+    state.connected = false; state.sessionReady = false;
+    showDeviceInfo(null);
+    resetLightStatusPill();
+    setStatus("not connected");
+    log("disconnected", "user");
+    refreshControls();
+  }
 });
 $("disconnect").onclick = doDisconnect;
 $("menuDisconnect").onclick = () => { $("kbMoreMenu").classList.add("hidden"); doDisconnect(); };
@@ -3060,7 +3427,11 @@ $("perfRateApply").onclick = () => withBusy("setting polling rate", async () => 
 
 $("perfSpeedApply").onclick = () => withBusy("setting scan speed", async () => {
   await ensureSession();
-  const val = parseInt($("perfSpeed").value, 10);
+  const raw = String($("perfSpeed").value ?? "").trim();
+  const val = raw === "" ? NaN : Number(raw);
+  if (!Number.isInteger(val) || val < 0 || val > 10) {
+    throw new Error(`Scan speed must be an integer 0..=10 (got ${raw || "empty"})`);
+  }
   if (state.mode !== "sim" && !confirm(`Set firmware scan speed (18 0a 01 ${val.toString(16).padStart(2, "0")})?`)) return;
   const res = await transports[state.mode].setSpeed(val);
   logTrace(res.trace);
@@ -3100,24 +3471,30 @@ async function writeGroupedBatches(entries, label) {
     if (!groups.has(sig)) groups.set(sig, { rec: e.rec, cells: [] });
     groups.get(sig).cells.push({ row: e.row, col: e.col });
   }
-  const prog = $("bulkProgress"), bar = prog.querySelector("i");
-  prog.classList.remove("hidden"); $("abortBulk").classList.remove("hidden");
+  const prog = $("bulkProgress"), bar = prog.querySelector("i"), abortBtn = $("abortBulk");
+  bar.style.width = "0%";
+  abortBtn.disabled = false; abortBtn.textContent = "Stop batch";
+  prog.classList.remove("hidden"); abortBtn.classList.remove("hidden");
   state.abort = false;
   let ok = 0, total = 0;
   const list = [...groups.values()];
-  for (let i = 0; i < list.length; i++) {
-    if (state.abort) break;
-    bar.style.width = `${(i / list.length) * 100}%`;
-    const res = await transports[state.mode].setCells(list[i].cells, list[i].rec);
-    ok += res.verified; total += res.total;
-    for (const out of res.results) if (!out.error) updateCell(out);
-    logTrace(res.trace);
+  try {
+    for (let i = 0; i < list.length; i++) {
+      if (state.abort) break;
+      bar.style.width = `${(i / list.length) * 100}%`;
+      const res = await transports[state.mode].setCells(list[i].cells, list[i].rec);
+      ok += res.verified; total += res.total;
+      for (const out of res.results) if (!out.error) updateCell(out);
+      logTrace(res.trace);
+    }
+    bar.style.width = "100%";
+  } finally {
+    abortBtn.classList.add("hidden"); prog.classList.add("hidden");
+    abortBtn.disabled = false; abortBtn.textContent = "Stop batch";
   }
-  bar.style.width = "100%";
-  $("abortBulk").classList.add("hidden"); prog.classList.add("hidden");
   updateBoardCount();
-  log(`${label}: ${ok}/${total} verified across ${list.length} batch(es)`, ok === total ? "ok" : "err");
-  setStatus(ok === total ? `<b>${ok}/${total} verified</b>` : `<b class="warn">${ok}/${total} verified</b>`);
+  log(`${label}: ${ok}/${total} verified across ${list.length} batch(es)${state.abort ? " (stopped)" : ""}`, ok === total && !state.abort ? "ok" : "err");
+  setStatus(ok === total && !state.abort ? `<b>${ok}/${total} verified</b>` : `<b class="warn">${ok}/${total} verified</b>`);
   toast(`${label}: ${ok}/${total} verified`);
 }
 
@@ -3146,16 +3523,18 @@ $("applyBulk").onclick = () => withBusy("batch write", async () => {
   if (state.mode !== "sim" && state.settings.confirmBatch !== false && !confirm(`Batch write ${cells.length} key(s) to ${fmt(rec.t)}/${fmt(rec.r)}mm${rec.rt ? ` + RT ${fmt(rec.qp)}/${fmt(rec.qr)}` : ""}?`)) return;
   await writeGroupedBatches(cells.map(c => ({ ...c, rec })), "batch write");
 });
-$("abortBulk").onclick = () => { state.abort = true; };
+$("abortBulk").onclick = () => { state.abort = true; $("abortBulk").disabled = true; $("abortBulk").textContent = "Stopping…"; };
 
 // ---------------------------------------------------------------------------
 // Profiles (JSON v2 + XML + localStorage library)
 // ---------------------------------------------------------------------------
 function download(name, text, mime = "application/json") {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: mime }));
-  a.download = name; a.click();
-  URL.revokeObjectURL(a.href);
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 const fileStem = name => `eyooso-${(name || "profile").replace(/[^\w.-]+/g, "_")}`;
 
@@ -3204,6 +3583,30 @@ function buildProfileXml(name, keys) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<MagneticProfile>\n  <name>${xmlEscape(name)}</name>\n  <layers>\n    <name>Magnetic</name>\n${entries}\n  </layers>\n</MagneticProfile>\n`;
 }
 
+function validateImportedKey(def, trigger, reset, rt, qtPress, qtRelease, modeVal) {
+  if (!Number.isFinite(trigger) || trigger < MM_MIN || trigger > MM_MAX) {
+    throw new Error(`${def.l}: trigger ${trigger} out of range (${MM_MIN}..${MM_MAX} mm)`);
+  }
+  if (!Number.isFinite(reset) || reset < MM_MIN || reset > MM_MAX) {
+    throw new Error(`${def.l}: reset ${reset} out of range (${MM_MIN}..${MM_MAX} mm)`);
+  }
+  const t10 = Math.round(trigger * 10), r10 = Math.round(reset * 10);
+  const qp = rt ? qtPress : 0, qr = rt ? qtRelease : 0;
+  if (rt && (!Number.isFinite(qp) || qp < 0 || qp > MM_MAX || !Number.isFinite(qr) || qr < 0 || qr > MM_MAX)) {
+    throw new Error(`${def.l}: QT press/release out of range (0.0..${MM_MAX} mm)`);
+  }
+  const qp10 = Math.round(qp * 10), qr10 = Math.round(qr * 10);
+  if (modeVal != null && !validModeByte(modeVal)) {
+    throw new Error(`${def.l}: invalid mode byte ${modeVal}`);
+  }
+  return {
+    key: def.id, row: def.row, col: def.col, label: def.l,
+    mode: modeVal ?? modeFor(t10, r10, rt, qp10, qr10),
+    trigger: t10 / 10, reset: r10 / 10,
+    rapidTrigger: rt, qtPress: qp10 / 10, qtRelease: qr10 / 10,
+  };
+}
+
 function parseProfileXml(text) {
   const doc = new DOMParser().parseFromString(text, "text/xml");
   if (doc.querySelector("parsererror")) throw new Error("bad XML");
@@ -3211,21 +3614,42 @@ function parseProfileXml(text) {
   const field = (el, tag) => {
     const c = el.getElementsByTagName(tag)[0];
     if (c && c.textContent.trim() !== "") return c.textContent.trim();
-    return el.hasAttribute(tag) ? el.getAttribute(tag) : null;
+    return el.hasAttribute(tag) ? el.getAttribute(tag).trim() : null;
   };
-  const keys = [];
+  const dedup = new Map();
   for (const el of doc.querySelectorAll("KeySetting, keys")) {
     const rowS = field(el, "row"), colS = field(el, "col"), idxS = field(el, "index");
-    let def = (rowS != null && colS != null) ? keyByRC.get(rcKey(+rowS, +colS)) : (idxS != null ? keyById.get(+idxS) : null);
+    let def = null;
+    if (rowS != null && colS != null) {
+      if (!isIntStr(rowS) || !isIntStr(colS)) throw new Error(`invalid row/col (${rowS},${colS})`);
+      def = keyByRC.get(rcKey(Number(rowS), Number(colS)));
+    } else if (idxS != null) {
+      if (!isIntStr(idxS)) throw new Error(`invalid key index (${idxS})`);
+      def = keyById.get(Number(idxS));
+    }
     if (!def) continue;
-    const act = +(field(el, "actuation_x10") ?? 20);
-    const rst = field(el, "reset_x10") != null ? +field(el, "reset_x10") : act;
-    const rtStr = field(el, "rapid_trigger"), modeS = field(el, "mode"), modeVal = modeS != null ? +modeS : null;
+    const actS = field(el, "actuation_x10");
+    if (actS != null && !isIntStr(actS)) throw new Error(`${def.l}: invalid actuation_x10 (${actS})`);
+    const act = actS != null ? Number(actS) : 20;
+    const rstS = field(el, "reset_x10");
+    if (rstS != null && !isIntStr(rstS)) throw new Error(`${def.l}: invalid reset_x10 (${rstS})`);
+    const rst = rstS != null ? Number(rstS) : act;
+    const rtStr = field(el, "rapid_trigger"), modeS = field(el, "mode");
+    let modeVal = null;
+    if (modeS != null) {
+      if (!isIntStr(modeS)) throw new Error(`${def.l}: invalid mode (${modeS})`);
+      modeVal = Number(modeS);
+    }
     const rt = rtStr === "true" || rtStr === "1" || modeVal === MODE_RT || modeVal === MODE_RT_SEPARATE;
-    const qtp = field(el, "qt_press_x10") != null ? +field(el, "qt_press_x10") : (rt ? 1 : 0);
-    const qtr = field(el, "qt_release_x10") != null ? +field(el, "qt_release_x10") : qtp;
-    keys.push({ key: def.id, row: def.row, col: def.col, label: def.l, mode: modeVal ?? modeFor(act, rst, rt, qtp, qtr), trigger: act / 10, reset: rst / 10, rapidTrigger: rt, qtPress: qtp / 10, qtRelease: qtr / 10 });
+    const qtpS = field(el, "qt_press_x10"), qtrS = field(el, "qt_release_x10");
+    if (qtpS != null && !isIntStr(qtpS)) throw new Error(`${def.l}: invalid qt_press_x10 (${qtpS})`);
+    if (qtrS != null && !isIntStr(qtrS)) throw new Error(`${def.l}: invalid qt_release_x10 (${qtrS})`);
+    const qtp = qtpS != null ? Number(qtpS) : (rt ? 1 : 0);
+    const qtr = qtrS != null ? Number(qtrS) : qtp;
+    const entry = validateImportedKey(def, act / 10, rst / 10, rt, qtp / 10, qtr / 10, modeVal);
+    dedup.set(rcKey(def.row, def.col), entry);
   }
+  const keys = [...dedup.values()];
   if (!keys.length) throw new Error("no usable KeySetting/keys entries found");
   return { name, keys };
 }
@@ -3240,15 +3664,30 @@ $("importFile").onchange = async e => {
     if (f.name.toLowerCase().endsWith(".xml") || text.trimStart().startsWith("<")) prof = parseProfileXml(text);
     else {
       const j = JSON.parse(text);
-      if (!j.keys || !Array.isArray(j.keys)) throw new Error("missing keys[]");
-      const keys = j.keys.map(k => {
-        const def = (k.row != null && k.col != null) ? keyByRC.get(rcKey(+k.row, +k.col)) : keyById.get(+k.key);
-        if (!def) return null;
-        const trigger = +k.trigger, reset = k.reset != null ? +k.reset : trigger, rt = !!k.rapidTrigger;
-        const qtPress = rt ? +(k.qtPress ?? 0.1) : 0, qtRelease = rt ? +(k.qtRelease ?? qtPress) : 0;
-        return { key: def.id, row: def.row, col: def.col, label: def.l, mode: k.mode ?? modeFor(Math.round(trigger * 10), Math.round(reset * 10), rt, Math.round(qtPress * 10), Math.round(qtRelease * 10)), trigger, reset, rapidTrigger: rt, qtPress, qtRelease };
-      }).filter(Boolean);
-      prof = { name: j.name || f.name, keys };
+      if (!isPlainObj(j) || !Array.isArray(j.keys)) throw new Error("missing keys[]");
+      const dedup = new Map();
+      for (const k of j.keys) {
+        if (!isPlainObj(k)) throw new Error("invalid key entry");
+        let def = null;
+        if (k.row != null && k.col != null) {
+          if (!Number.isInteger(k.row) || !Number.isInteger(k.col)) throw new Error(`invalid row/col (${k.row},${k.col})`);
+          def = keyByRC.get(rcKey(k.row, k.col));
+        } else if (k.key != null) {
+          if (!Number.isInteger(k.key)) throw new Error(`invalid key id (${k.key})`);
+          def = keyById.get(k.key);
+        }
+        if (!def) continue;
+        if (typeof k.trigger !== "number") throw new Error(`${def.l}: trigger must be a number`);
+        const trigger = k.trigger;
+        const reset = k.reset != null ? Number(k.reset) : trigger;
+        const rt = !!k.rapidTrigger;
+        const qtPress = rt ? Number(k.qtPress ?? 0.1) : 0;
+        const qtRelease = rt ? Number(k.qtRelease ?? qtPress) : 0;
+        const modeVal = k.mode != null ? Number(k.mode) : null;
+        const entry = validateImportedKey(def, trigger, reset, rt, qtPress, qtRelease, modeVal);
+        dedup.set(rcKey(def.row, def.col), entry);
+      }
+      prof = { name: typeof j.name === "string" && j.name.trim() ? j.name.trim() : f.name, keys: [...dedup.values()] };
     }
     if (!prof.keys.length) throw new Error("no usable entries in file");
     state.profile = prof;
@@ -3259,13 +3698,18 @@ $("importFile").onchange = async e => {
   finally { e.target.value = ""; }
 };
 
-let savedProfiles = loadLS("pr_profiles", []);
+let savedProfiles = (() => {
+  const raw = loadLS("pr_profiles", []);
+  return Array.isArray(raw) ? raw.filter(p => isPlainObj(p) && typeof p.name === "string" && Array.isArray(p.keys)) : [];
+})();
 function renderProfileLibrary() {
   const box = $("profLibrary"); box.innerHTML = "";
   if (!savedProfiles.length) { box.innerHTML = `<p class="hint">No local snapshots yet. Click “Save current snapshot” after reading your keyboard.</p>`; return; }
   savedProfiles.forEach((p, idx) => {
+    const dt = new Date(p.created);
+    const when = Number.isFinite(dt.getTime()) ? dt.toLocaleString() : "unknown date";
     const row = document.createElement("div"); row.className = "list-row";
-    row.innerHTML = `<div class="meta"><b>${p.name}</b><small>${p.keys.length} keys · ${new Date(p.created).toLocaleString()}</small></div>`;
+    row.innerHTML = `<div class="meta"><b>${escHtml(p.name)}</b><small>${p.keys.length} keys · ${escHtml(when)}</small></div>`;
     const loadBtn = document.createElement("button"); loadBtn.className = "btn sm soft"; loadBtn.textContent = "Load";
     loadBtn.onclick = () => { state.profile = p; $("bulkTarget").value = "loaded"; finalizeBulkHint(); setSection("keyboard"); setKbTab("actuation"); toast(`Loaded “${p.name}” into Apply target`); };
     const delBtn = document.createElement("button"); delBtn.className = "btn sm ghost"; delBtn.textContent = "Delete";
@@ -3287,11 +3731,37 @@ $("profSaveSnapshot").onclick = () => {
 const RGB_MODES = ["Static", "Neon", "Breath", "Wave", "Twinkle", "Snake", "Radar", "Auto Ripple", "Striation", "Aurora", "Ripple", "Reactive", "Cross", "DPI", "Fireworks", "Speed Respond", "Musical Rhythm", "Custom"];
 const SIDE_MODES = ["Static", "Neon", "Breath", "Wave", "Collision", "Close"];
 const SWATCHES = ["#ff0000", "#58c7b6", "#5c6f50", "#e8a33d", "#4f8df5", "#b072f5", "#ffffff", "#ff6eb4"];
+const SLEEP_LIGHT_OPTS = ["60", "180", "300", "600", "1800"];
+const LEGACY_SLEEP_MAP = { "0": "60", "1": "60", "3": "180", "5": "300", "10": "600", "30": "1800" };
 const DEFAULT_LIGHT = { mode: "Breath", bright: 5, speed: 3, dir: "lr", dirOpt: 5, rainbow: true, color: "#ff0000", sideMode: "Breath", sideBright: 4, sideSpeed: 4, sleep: "60", custom: {} };
-let lightState = loadLS("pr_lighting", structuredClone(DEFAULT_LIGHT));
-if (lightState.bright < 1 || lightState.bright > 5) lightState.bright = 5;
-if (!RGB_MODES.includes(lightState.mode)) lightState.mode = "Breath";
-if (!SIDE_MODES.includes(lightState.sideMode)) lightState.sideMode = "Breath";
+let lightState = (() => {
+  const raw = loadLS("pr_lighting", null);
+  const src = isPlainObj(raw) ? raw : {};
+  const mappedSleep = LEGACY_SLEEP_MAP[String(src.sleep)] || String(src.sleep);
+  const custom = {};
+  if (isPlainObj(src.custom)) {
+    for (const [k, v] of Object.entries(src.custom)) {
+      const parts = k.split(",");
+      if (parts.length !== 2 || !isIntStr(parts[0]) || !isIntStr(parts[1])) continue;
+      const r = Number(parts[0]), c = Number(parts[1]);
+      if (r >= 0 && r < MATRIX_ROWS && c >= 0 && c < MATRIX_COLS && isValidHex(v)) custom[k] = normHex(v);
+    }
+  }
+  return {
+    mode: RGB_MODES.includes(src.mode) ? src.mode : DEFAULT_LIGHT.mode,
+    bright: Number.isFinite(+src.bright) ? clamp(Math.round(+src.bright), 1, 5) : 5,
+    speed: Number.isFinite(+src.speed) ? clamp(Math.round(+src.speed), 1, 5) : 3,
+    dir: ["lr", "rl", "ud", "out"].includes(src.dir) ? src.dir : "lr",
+    dirOpt: Number.isFinite(+src.dirOpt) ? (Math.round(+src.dirOpt) & 0xff) : 5,
+    rainbow: src.rainbow !== false,
+    color: normHex(src.color, "#ff0000"),
+    sideMode: SIDE_MODES.includes(src.sideMode) ? src.sideMode : "Breath",
+    sideBright: Number.isFinite(+src.sideBright) ? clamp(Math.round(+src.sideBright), 1, 5) : 4,
+    sideSpeed: Number.isFinite(+src.sideSpeed) ? clamp(Math.round(+src.sideSpeed), 1, 5) : 4,
+    sleep: SLEEP_LIGHT_OPTS.includes(mappedSleep) ? mappedSleep : "60",
+    custom,
+  };
+})();
 let lightDirty = false;
 let rgbRaf = null, rgbT0 = Date.now(), rgbSelectedRc = "2,2";
 
@@ -3307,22 +3777,34 @@ function dirToOpt(dir) {
   return dir === "rl" ? 4 : dir === "ud" ? 3 : dir === "out" ? 6 : 5;
 }
 
+function syncSleepSelects(lightSec, deepSec) {
+  const ls = String(lightSec);
+  if (SLEEP_LIGHT_OPTS.includes(ls)) {
+    lightState.sleep = ls;
+    $("lightSleep").value = ls;
+    $("kbSleep").value = ls;
+  }
+  if (deepSec != null && ["300", "600", "1800", "3600"].includes(String(deepSec))) {
+    $("kbDeepSleep").value = String(deepSec);
+  }
+}
+
 async function readLiveLighting() {
-  if (state.mode !== "server" || !state.connected) return;
-  const r = await api("/api/get-light", "GET");
-  if (!r.ok) throw new Error(r.error);
+  if (!state.connected) return;
+  const r = await transports[state.mode].getLight();
+  logTrace(r.trace);
   if (r.light) {
     lightState.mode = RGB_MODES[r.light.mode] || "Breath";
-    lightState.bright = r.light.brightness;
-    lightState.speed = r.light.speed;
-    lightState.color = r.light.color;
+    lightState.bright = clamp(r.light.brightness || 5, 1, 5);
+    lightState.speed = clamp(r.light.speed || 3, 1, 5);
+    lightState.color = normHex(r.light.color, "#ff0000");
     lightState.rainbow = !!r.light.colorful;
     lightState.dirOpt = r.light.dirOpt ?? 5;
   }
   if (r.sideLight) {
     lightState.sideMode = SIDE_MODES[r.sideLight.mode] || "Breath";
-    lightState.sideBright = r.sideLight.brightness;
-    lightState.sideSpeed = r.sideLight.speed;
+    lightState.sideBright = clamp(r.sideLight.brightness || 4, 1, 5);
+    lightState.sideSpeed = clamp(r.sideLight.speed || 4, 1, 5);
   }
   saveLS("pr_lighting", lightState);
   syncLightingInputs();
@@ -3333,75 +3815,80 @@ async function readLiveLighting() {
 }
 
 async function readLiveSleep() {
-  if (state.mode !== "server" || !state.connected) return;
-  const r = await api("/api/get-sleep", "GET");
-  if (!r.ok) throw new Error(r.error);
-  $("kbSleep").value = String(r.lightSleepSec);
-  $("kbDeepSleep").value = String(r.deepSleepSec);
-  $("perfSleepApply").disabled = false;
-  $("perfSleepRead").disabled = false;
-  $("perfFactoryResetBtn").disabled = false;
+  if (!state.connected) return;
+  const r = await transports[state.mode].getSleep();
+  logTrace(r.trace);
+  syncSleepSelects(r.lightSleepSec, r.deepSleepSec);
   log(`sleep read: light=${r.lightSleepSec}s deep=${r.deepSleepSec}s`, "ok");
 }
 
-async function applyLighting() {
-  saveLS("pr_lighting", lightState);
-  if (state.connected && state.mode === "server") {
-    try {
-      const modeIdx = Math.max(0, RGB_MODES.indexOf(lightState.mode));
-      const sideIdx = Math.max(0, SIDE_MODES.indexOf(lightState.sideMode));
-      if (lightState.mode === "Custom") {
-        const cr = await api("/api/set-custom-light", "POST", {
-          colors: lightState.custom || {},
-          brightness: lightState.bright,
-        });
-        if (!cr.ok) throw new Error(cr.error);
-      } else {
-        const r = await api("/api/set-light", "POST", {
-          mode: modeIdx,
-          brightness: lightState.bright,
-          speed: lightState.speed,
-          color: lightState.color,
-          dirOpt: dirToOpt(lightState.dir),
-          colorful: modeIdx === 0 ? false : !!lightState.rainbow,
-          extra: 0,
-        });
-        if (!r.ok) throw new Error(r.error);
-        if (!r.verified) {
-          toast(`Lighting sent (${lightState.mode}), read-back differed — check board`);
-        }
-      }
-      const sr = await api("/api/set-side-light", "POST", {
-        mode: sideIdx,
-        brightness: lightState.sideBright || lightState.bright,
-        speed: lightState.sideSpeed || lightState.speed,
-        color: lightState.color,
-        dirOpt: 0,
-        colorful: sideIdx === 0 ? false : !!lightState.rainbow,
-        extra: 0,
-      });
-      if (!sr.ok) log(`side light note: ${sr.error}`, "note");
-      else if (!sr.verified) log(`side light unchanged (board may not have side LEDs)`, "note");
-      markLightDirty(false);
-      $("lightStatusPill").className = "pill ok";
-      $("lightStatusPill").textContent = "Live hardware · verified";
-      log(`lighting pushed live: ${lightState.mode} (mode=${modeIdx}) bri=${lightState.bright}/5 spd=${lightState.speed}/5`, "ok");
-      toast(`Applied ${lightState.mode} to keyboard`);
-      return;
-    } catch (e) {
-      $("lightStatusPill").className = "pill warn";
-      $("lightStatusPill").textContent = "Apply failed";
-      log(`lighting apply error: ${e.message || e}`, "err");
-      toast(`Lighting error: ${e.message || e}`);
-      return;
+async function pushLiveLighting() {
+  const modeIdx = Math.max(0, RGB_MODES.indexOf(lightState.mode));
+  const sideIdx = Math.max(0, SIDE_MODES.indexOf(lightState.sideMode));
+  let pillText = "Live hardware · verified";
+  let pillCls = "pill ok";
+  if (lightState.mode === "Custom") {
+    const cr = await transports[state.mode].setCustomLight(lightState.custom || {}, lightState.bright);
+    logTrace(cr.trace);
+    pillText = "Live hardware · applied";
+  } else {
+    const r = await transports[state.mode].setLight({
+      mode: modeIdx,
+      brightness: lightState.bright,
+      speed: lightState.speed,
+      color: lightState.color,
+      dirOpt: dirToOpt(lightState.dir),
+      colorful: modeIdx === 0 ? false : !!lightState.rainbow,
+      extra: 0,
+    });
+    logTrace(r.trace);
+    if (!r.verified) {
+      pillCls = "pill warn";
+      pillText = "Live hardware · check board";
+      toast(`Lighting sent (${lightState.mode}), read-back differed — check board`);
     }
+  }
+  try {
+    const sr = await transports[state.mode].setSideLight({
+      mode: sideIdx,
+      brightness: lightState.sideBright || lightState.bright,
+      speed: lightState.sideSpeed || lightState.speed,
+      color: lightState.color,
+      dirOpt: 0,
+      colorful: sideIdx === 0 ? false : !!lightState.rainbow,
+      extra: 0,
+    });
+    logTrace(sr.trace);
+    if (!sr.verified) log("side light unchanged (board may not have side LEDs)", "note");
+  } catch (se) {
+    log(`side light note: ${se.message || se}`, "note");
+  }
+  markLightDirty(false);
+  $("lightStatusPill").className = pillCls;
+  $("lightStatusPill").textContent = pillText;
+  log(`lighting pushed live (${transports[state.mode].label}): ${lightState.mode} (mode=${modeIdx}) bri=${lightState.bright}/5 spd=${lightState.speed}/5`, "ok");
+  setStatus(`<b>${escHtml(lightState.mode)} applied</b>`);
+  if (pillCls === "pill ok") toast(`Applied ${lightState.mode} to keyboard`);
+}
+
+function applyLighting() {
+  saveLS("pr_lighting", lightState);
+  if (state.connected) {
+    return withBusy("applying lighting", async () => {
+      try { await pushLiveLighting(); }
+      catch (e) {
+        $("lightStatusPill").className = "pill warn";
+        $("lightStatusPill").textContent = "Apply failed";
+        throw e;
+      }
+    });
   }
   markLightDirty(false);
   const customCount = Object.keys(lightState.custom || {}).length;
   $("lightStatusPill").className = "pill ok";
   $("lightStatusPill").textContent = "Saved locally";
   log(`lighting applied (local preset): mode=${lightState.mode} bright=${lightState.bright}/5 speed=${lightState.speed}/5 side=${lightState.sideMode}${customCount ? ` custom=${customCount} keys` : ""}`, "ok");
-  toast(`Lighting saved locally: ${lightState.mode} (connect in Server mode to push live)`);
+  toast(`Lighting saved locally: ${lightState.mode} (connect keyboard to push live)`);
 }
 
 function resetLightingControls() {
@@ -3418,6 +3905,7 @@ function syncLightingInputs() {
   $("rgbSpeed").value = String(lightState.speed); $("rgbSpeedVal").textContent = `${lightState.speed} / 5`;
   $("rgbDir").value = lightState.dir; $("rgbRainbow").checked = lightState.rainbow; $("rgbColor").value = lightState.color;
   $("sideMode").value = lightState.sideMode; $("sideLightLabel").textContent = lightState.sideMode; $("lightSleep").value = lightState.sleep;
+  $("kbSleep").value = lightState.sleep;
 }
 
 function buildHitGrid(containerId, onClick) {
@@ -3460,38 +3948,78 @@ function initLightingStudio() {
   $("rgbSpeed").oninput = () => { lightState.speed = +$("rgbSpeed").value; $("rgbSpeedVal").textContent = `${lightState.speed} / 5`; markLightDirty(true); };
   $("rgbDir").onchange = () => { lightState.dir = $("rgbDir").value; markLightDirty(true); };
   $("rgbRainbow").onchange = () => { lightState.rainbow = $("rgbRainbow").checked; markLightDirty(true); };
-  $("rgbColor").oninput = () => { lightState.color = $("rgbColor").value; markLightDirty(true); };
+  $("rgbColor").oninput = () => {
+    lightState.color = normHex($("rgbColor").value, lightState.color);
+    document.querySelectorAll("#rgbSwatches button").forEach(x => x.classList.toggle("active", x.dataset.color === lightState.color.toLowerCase()));
+    markLightDirty(true);
+  };
   $("sideMode").onchange = () => { lightState.sideMode = $("sideMode").value; $("sideLightLabel").textContent = lightState.sideMode; markLightDirty(true); };
-  $("lightSleep").onchange = () => { lightState.sleep = $("lightSleep").value; markLightDirty(true); };
-  $("lightReadBtn").onclick = () => readLiveLighting().catch(e => toast(`Read failed: ${e.message || e}`));
+  $("lightSleep").onchange = () => {
+    lightState.sleep = $("lightSleep").value;
+    $("kbSleep").value = lightState.sleep;
+    const ls = +lightState.sleep;
+    let ds = +$("kbDeepSleep").value;
+    if (ls > ds) { ds = ls; syncSleepSelects(ls, ds); }
+    saveLS("pr_lighting", lightState);
+    if (state.connected) {
+      withBusy("setting sleep timers", async () => {
+        const r = await transports[state.mode].setSleep(ls, ds);
+        logTrace(r.trace);
+        syncSleepSelects(r.lightSleepSec, r.deepSleepSec);
+        toast(r.verified ? `Sleep updated (${r.lightSleepSec}s / ${r.deepSleepSec}s)` : "Sleep sent (read-back differed)");
+        setStatus(r.verified ? `<b>sleep ${r.lightSleepSec}s verified</b>` : `<b class="warn">sleep mismatch</b>`);
+      });
+    } else {
+      markLightDirty(true);
+    }
+  };
+  $("kbSleep").onchange = () => {
+    const ls = +$("kbSleep").value;
+    const ds = Math.max(ls, +$("kbDeepSleep").value);
+    syncSleepSelects(ls, ds);
+    saveLS("pr_lighting", lightState);
+  };
+  $("lightReadBtn").onclick = () => withBusy("reading lighting", readLiveLighting);
   $("lightResetBtn").onclick = () => { lightState.custom = {}; markLightDirty(true); toast("Custom key colors cleared"); };
   $("lightResetBtn2").onclick = resetLightingControls;
   $("lightApplyBtn").onclick = applyLighting;
   $("lightApplyCard").onclick = applyLighting;
   $("lightExportBtn").onclick = () => { download("peripheroo-lighting.json", JSON.stringify(lightState, null, 2) + "\n"); toast("Exported lighting preset JSON"); };
-  $("winLockToggle").onchange = async () => {
-    if (!state.connected || state.mode !== "server") { toast("Win Lock saved locally (connect in Server mode to apply)"); return; }
-    try {
-      const r = await api("/api/set-win-lock", "POST", { lockWin: $("winLockToggle").checked });
-      if (!r.ok) throw new Error(r.error);
-      toast(`Win Lock ${$("winLockToggle").checked ? "enabled" : "disabled"}`);
-    } catch (e) { toast(`Win Lock error: ${e.message || e}`); }
+  $("winLockToggle").onchange = () => {
+    if (!state.connected) { toast("Win Lock saved locally (connect keyboard to apply)"); return; }
+    const want = $("winLockToggle").checked;
+    withBusy("setting Win lock", async () => {
+      try {
+        const r = await transports[state.mode].setWinLock(want);
+        logTrace(r.trace);
+        toast(`Win Lock ${want ? "enabled" : "disabled"}`);
+        setStatus(`<b>Win Lock ${want ? "on" : "off"}</b>`);
+      } catch (e) {
+        $("winLockToggle").checked = !want;
+        throw e;
+      }
+    });
   };
-  $("perfSleepRead").onclick = () => readLiveSleep().catch(e => toast(`Sleep read failed: ${e.message || e}`));
-  $("perfSleepApply").onclick = async () => {
-    try {
-      const r = await api("/api/set-sleep", "POST", { lightSleepSec: +$("kbSleep").value, deepSleepSec: +$("kbDeepSleep").value });
-      if (!r.ok) throw new Error(r.error);
-      toast(`Sleep updated (${r.lightSleepSec}s / ${r.deepSleepSec}s)`);
-    } catch (e) { toast(`Sleep error: ${e.message || e}`); }
-  };
-  $("perfFactoryResetBtn").onclick = async () => {
-    if (!confirm("Factory reset the E-YOOSO keyboard? All custom actuation and RGB settings will be wiped.")) return;
-    try {
-      const r = await api("/api/factory-reset", "POST", { confirm: true });
-      if (!r.ok) throw new Error(r.error);
+  $("perfSleepRead").onclick = () => withBusy("reading sleep timers", readLiveSleep);
+  $("perfSleepApply").onclick = () => withBusy("setting sleep timers", async () => {
+    const ls = +$("kbSleep").value;
+    const ds = +$("kbDeepSleep").value;
+    if (ls > ds) throw new Error("Light-off idle timeout must be less than or equal to Deep sleep timeout.");
+    const r = await transports[state.mode].setSleep(ls, ds);
+    logTrace(r.trace);
+    syncSleepSelects(r.lightSleepSec, r.deepSleepSec);
+    toast(r.verified ? `Sleep updated (${r.lightSleepSec}s / ${r.deepSleepSec}s)` : "Sleep sent (read-back differed)");
+    setStatus(r.verified ? `<b>sleep ${r.lightSleepSec}s verified</b>` : `<b class="warn">sleep mismatch</b>`);
+  });
+  $("perfFactoryResetBtn").onclick = () => {
+    if (!state.connected) return;
+    if (state.mode !== "sim" && !confirm("Factory reset the E-YOOSO keyboard? All custom actuation and RGB settings will be wiped.")) return;
+    withBusy("factory resetting keyboard", async () => {
+      const r = await transports[state.mode].factoryReset();
+      logTrace(r.trace);
       toast("Factory reset sent to keyboard");
-    } catch (e) { toast(`Reset error: ${e.message || e}`); }
+      setStatus("<b>factory reset sent</b>");
+    });
   };
   buildHitGrid("rgbHitGrid", cap => {
     rgbSelectedRc = rcKey(cap.row, cap.col);
@@ -3515,11 +4043,11 @@ function drawRgbFrame() {
   if (!ctx) return;
   const W = c.width, H = c.height;
   const t = ((Date.now() - rgbT0) / 1000) * (0.45 + lightState.speed * 0.28);
-  const alpha = lightState.mode === "Off" ? 0 : (0.14 + (lightState.bright - 1) * 0.21);
+  const alpha = 0.14 + (lightState.bright - 1) * 0.21;
   ctx.clearRect(0, 0, W, H);
   ctx.globalAlpha = alpha;
   const side = $("sideStrip");
-  if (lightState.sideMode === "Close" || lightState.sideMode === "Off") side.style.background = "var(--well)";
+  if (lightState.sideMode === "Close") side.style.background = "var(--well)";
   else if (lightState.sideMode === "Static") side.style.background = lightState.color;
   else side.style.background = `linear-gradient(90deg, hsl(${(t*70)%360},85%,58%), hsl(${(t*70+120)%360},85%,58%), hsl(${(t*70+240)%360},85%,58%))`;
 
@@ -3579,7 +4107,7 @@ function drawRgbFrame() {
     } else {
       ctx.fillRect(bandX, ((Math.sin(t * 2) * 0.5 + 0.5) * (H - 52)), 110, 52);
     }
-  } else if (lightState.mode !== "Off") {
+  } else {
     const g = lightState.dir === "ud" ? ctx.createLinearGradient(0, 0, 0, H)
       : lightState.dir === "out" ? ctx.createRadialGradient(W/2, H/2, 10, W/2, H/2, W*0.58)
       : ctx.createLinearGradient(0, 0, W, 0);
@@ -3606,12 +4134,20 @@ const REMAP_OPTIONS = {
   app: ["Custom app path"],
   disable: ["Disabled"],
 };
-let keyRemaps = loadLS("pr_remaps", {});
+let keyRemaps = (() => {
+  const raw = loadLS("pr_remaps", {});
+  if (!isPlainObj(raw)) return {};
+  const out = {};
+  for (const [rc, b] of Object.entries(raw)) {
+    if (isPlainObj(b) && typeof b.type === "string" && typeof b.val === "string") out[rc] = { type: b.type, val: b.val };
+  }
+  return out;
+})();
 let remapTarget = keyByRC.get("2,2");
 
 function populateRemapValues() {
   const t = $("remapType").value;
-  $("remapVal").innerHTML = REMAP_OPTIONS[t].map(v => `<option>${v}</option>`).join("");
+  $("remapVal").innerHTML = (REMAP_OPTIONS[t] || []).map(v => `<option value="${escHtml(v)}">${escHtml(v)}</option>`).join("");
   $("remapCustom").classList.toggle("hidden", t !== "app");
 }
 function renderRemapList() {
@@ -3621,7 +4157,7 @@ function renderRemapList() {
   entries.slice(0, 12).forEach(([rc, bind]) => {
     const k = keyByRC.get(rc);
     const row = document.createElement("div"); row.className = "list-row";
-    row.innerHTML = `<div class="meta"><b>${k ? k.l : rc} → ${bind.val}</b><small>${bind.type}</small></div>`;
+    row.innerHTML = `<div class="meta"><b>${escHtml(k ? k.l : rc)} → ${escHtml(bind.val)}</b><small>${escHtml(bind.type)}</small></div>`;
     const del = document.createElement("button"); del.className = "btn sm ghost"; del.textContent = "×";
     del.onclick = () => { delete keyRemaps[rc]; saveLS("pr_remaps", keyRemaps); renderRemapList(); };
     row.appendChild(del); box.appendChild(row);
@@ -3650,11 +4186,14 @@ function initRemapStudio() {
 // ---------------------------------------------------------------------------
 // Senior Keys (DKS / MT / TGL / SOCD)
 // ---------------------------------------------------------------------------
-let seniorKeys = loadLS("pr_senior", []);
+let seniorKeys = (() => {
+  const raw = loadLS("pr_senior", []);
+  return Array.isArray(raw) ? raw.filter(s => isPlainObj(s) && ["DKS", "MT", "TGL", "SOCD"].includes(s.type)) : [];
+})();
 let seniorType = "DKS";
 const dksMatrix = Array.from({ length: 4 }, () => [false, false, false, false]);
 function initSeniorStudio() {
-  const opts = ALL_KEYS.map(k => `<option value="${k.l}">${k.l}</option>`).join("");
+  const opts = ALL_KEYS.map(k => `<option value="${escHtml(k.l)}">${escHtml(k.l)}</option>`).join("");
   ["dksKey", "mtKey", "tglKey", "socdA", "socdB"].forEach(id => { $(id).innerHTML = opts; });
   $("dksKey").value = "W"; $("socdA").value = "A"; $("socdB").value = "D";
   const grid = $("dksGrid"); grid.innerHTML = `<div></div><div class="dks-stage-hd">Down 1</div><div class="dks-stage-hd">Bottom</div><div class="dks-stage-hd">Up 1</div><div class="dks-stage-hd">Top</div>`;
@@ -3690,12 +4229,12 @@ function renderSeniorList() {
   const box = $("seniorList"); box.innerHTML = "";
   if (!seniorKeys.length) { box.innerHTML = `<p class="hint">No Senior Key presets yet.</p>`; return; }
   seniorKeys.forEach((s, i) => {
-    const desc = s.type === "DKS" ? `${s.key} · ${s.points.join("/")}mm`
+    const desc = s.type === "DKS" ? `${s.key} · ${(Array.isArray(s.points) ? s.points : []).join("/")}mm`
       : s.type === "MT" ? `${s.key}: tap ${s.tap} / hold ${s.hold} (${s.ms}ms)`
       : s.type === "TGL" ? `${s.key} → ${s.out} (${s.ms}ms)`
       : `${s.a} ↔ ${s.b} (${s.mode})`;
     const row = document.createElement("div"); row.className = "list-row";
-    row.innerHTML = `<span class="pill local">${s.type}</span><div class="meta"><b>${desc}</b></div>`;
+    row.innerHTML = `<span class="pill local">${escHtml(s.type)}</span><div class="meta"><b>${escHtml(desc)}</b></div>`;
     const del = document.createElement("button"); del.className = "btn sm ghost"; del.textContent = "×";
     del.onclick = () => { seniorKeys.splice(i, 1); saveLS("pr_senior", seniorKeys); renderSeniorList(); };
     row.appendChild(del); box.appendChild(row);
@@ -3705,17 +4244,38 @@ function renderSeniorList() {
 // ---------------------------------------------------------------------------
 // Macros (Groups + live keyboard recorder)
 // ---------------------------------------------------------------------------
-let macros = loadLS("pr_macros", [{ name: "Macro01", repeat: "1", steps: [{ kind: "down", key: "W", delay: 0 }, { kind: "delay", ms: 40 }, { kind: "up", key: "W", delay: 0 }] }]);
-let activeMacroIdx = 0, macroRecording = false, macroLastTs = 0;
+const DEFAULT_MACROS = [{ name: "Macro01", repeat: "1", steps: [{ kind: "down", key: "W", delay: 0 }, { kind: "delay", ms: 40 }, { kind: "up", key: "W", delay: 0 }] }];
+let macros = (() => {
+  const raw = loadLS("pr_macros", DEFAULT_MACROS);
+  if (!Array.isArray(raw)) return structuredClone(DEFAULT_MACROS);
+  const valid = raw.filter(m => isPlainObj(m) && typeof m.name === "string" && Array.isArray(m.steps)).map(m => ({
+    name: m.name,
+    repeat: ["1", "2", "hold", "toggle"].includes(String(m.repeat)) ? String(m.repeat) : "1",
+    steps: m.steps.filter(s => isPlainObj(s) && ["down", "up", "delay"].includes(s.kind)),
+  }));
+  return valid.length ? valid : structuredClone(DEFAULT_MACROS);
+})();
+let activeMacroIdx = 0, macroRecording = false, macroRecordCleared = false, macroLastTs = 0;
+
+function stopMacroRecording() {
+  if (!macroRecording) return;
+  macroRecording = false;
+  macroRecordCleared = false;
+  const btn = $("macroRecBtn");
+  if (btn) btn.textContent = "Record";
+  saveLS("pr_macros", macros);
+  renderMacros();
+}
 
 function renderMacros() {
+  if (activeMacroIdx >= macros.length) activeMacroIdx = 0;
   const list = $("macroList"); list.innerHTML = "";
   macros.forEach((m, i) => {
     const row = document.createElement("div"); row.className = "list-row" + (i === activeMacroIdx ? " active" : "");
-    row.innerHTML = `<div class="meta"><b>${m.name}</b><small>${m.steps.length} events · ${m.repeat}</small></div>`;
-    row.onclick = () => { activeMacroIdx = i; renderMacros(); };
+    row.innerHTML = `<div class="meta"><b>${escHtml(m.name)}</b><small>${m.steps.length} events · ${escHtml(m.repeat)}</small></div>`;
+    row.onclick = () => { stopMacroRecording(); activeMacroIdx = i; renderMacros(); };
     const del = document.createElement("button"); del.className = "btn sm ghost"; del.textContent = "×";
-    del.onclick = e => { e.stopPropagation(); if (macros.length > 1) { macros.splice(i, 1); activeMacroIdx = 0; saveLS("pr_macros", macros); renderMacros(); } };
+    del.onclick = e => { e.stopPropagation(); if (macros.length > 1) { stopMacroRecording(); macros.splice(i, 1); activeMacroIdx = 0; saveLS("pr_macros", macros); renderMacros(); } };
     row.appendChild(del); list.appendChild(row);
   });
   const cur = macros[activeMacroIdx];
@@ -3724,8 +4284,8 @@ function renderMacros() {
   cur.steps.forEach((s, i) => {
     const row = document.createElement("div"); row.className = "list-row";
     row.innerHTML = s.kind === "delay"
-      ? `<span class="pill local">DELAY</span><div class="meta"><b>${s.ms} ms</b></div>`
-      : `<span class="pill ${s.kind === "down" ? "ok" : ""}">${s.kind.toUpperCase()}</span><div class="meta"><b>${s.key}</b></div>`;
+      ? `<span class="pill local">DELAY</span><div class="meta"><b>${escHtml(s.ms)} ms</b></div>`
+      : `<span class="pill ${s.kind === "down" ? "ok" : ""}">${escHtml(String(s.kind).toUpperCase())}</span><div class="meta"><b>${escHtml(s.key)}</b></div>`;
     const del = document.createElement("button"); del.className = "btn sm ghost"; del.textContent = "×";
     del.onclick = () => { cur.steps.splice(i, 1); saveLS("pr_macros", macros); renderMacros(); };
     row.appendChild(del); steps.appendChild(row);
@@ -3733,24 +4293,31 @@ function renderMacros() {
 }
 function initMacroStudio() {
   renderMacros();
-  $("macroNewBtn").onclick = () => { macros.push({ name: `Macro0${macros.length + 1}`, repeat: "1", steps: [] }); activeMacroIdx = macros.length - 1; saveLS("pr_macros", macros); renderMacros(); };
+  $("macroNewBtn").onclick = () => { stopMacroRecording(); macros.push({ name: `Macro0${macros.length + 1}`, repeat: "1", steps: [] }); activeMacroIdx = macros.length - 1; saveLS("pr_macros", macros); renderMacros(); };
   $("macroAddStepBtn").onclick = () => { macros[activeMacroIdx].steps.push({ kind: "delay", ms: 50 }); saveLS("pr_macros", macros); renderMacros(); };
   $("macroSaveBtn").onclick = () => { macros[activeMacroIdx].name = $("macroNameInput").value || "Macro"; macros[activeMacroIdx].repeat = $("macroRepeat").value; saveLS("pr_macros", macros); renderMacros(); toast("Macro saved locally"); };
   $("macroExportBtn").onclick = () => { download("peripheroo-macros.json", JSON.stringify(macros, null, 2) + "\n"); toast("Exported macros JSON"); };
   $("macroRecBtn").onclick = () => {
-    macroRecording = !macroRecording; macroLastTs = Date.now();
-    $("macroRecBtn").textContent = macroRecording ? "Stop recording" : "Record";
+    if (macroRecording) {
+      stopMacroRecording();
+      toast(macroRecordCleared ? "Macro recorded" : "Recording stopped (no keys pressed — existing steps kept)");
+      return;
+    }
+    macroRecording = true; macroRecordCleared = false; macroLastTs = Date.now();
+    $("macroRecBtn").textContent = "Stop recording";
     $("macroRecBtn").blur();
-    if (macroRecording) macros[activeMacroIdx].steps = [];
-    else { saveLS("pr_macros", macros); renderMacros(); toast("Macro recorded"); }
+    $("macroHint").textContent = "Recording… press keys to capture down/up timings (existing steps are replaced on the first keypress).";
   };
   document.addEventListener("keydown", e => {
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    const kEl = [...document.querySelectorAll(".keycap")].find(x => x.getAttribute("aria-label")?.toUpperCase().startsWith(e.key.toUpperCase() + " "));
-    if (kEl) kEl.classList.add("live-down");
-    if (!macroRecording) return;
+    if (typeof e.key === "string") {
+      const kEl = [...document.querySelectorAll(".keycap")].find(x => x.getAttribute("aria-label")?.toUpperCase().startsWith(e.key.toUpperCase() + " "));
+      if (kEl) kEl.classList.add("live-down");
+    }
+    if (!macroRecording || e.repeat) return;
     e.preventDefault();
+    if (!macroRecordCleared) { macros[activeMacroIdx].steps = []; macroRecordCleared = true; macroLastTs = Date.now(); }
     const dt = Date.now() - macroLastTs; macroLastTs = Date.now();
     if (dt > 5) macros[activeMacroIdx].steps.push({ kind: "delay", ms: Math.min(dt, 5000) });
     macros[activeMacroIdx].steps.push({ kind: "down", key: e.code || e.key });
@@ -3758,12 +4325,17 @@ function initMacroStudio() {
   });
   document.addEventListener("keyup", e => {
     document.querySelectorAll(".keycap.live-down").forEach(x => x.classList.remove("live-down"));
-    if (!macroRecording) return;
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (!macroRecording || !macroRecordCleared) return;
     const dt = Date.now() - macroLastTs; macroLastTs = Date.now();
     if (dt > 5) macros[activeMacroIdx].steps.push({ kind: "delay", ms: Math.min(dt, 5000) });
     macros[activeMacroIdx].steps.push({ kind: "up", key: e.code || e.key });
     renderMacros();
   });
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("blur", stopMacroRecording);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3789,29 +4361,64 @@ function gm3DescToKey(b0, b1) {
   if (b0 === 0x08 && b1 === 0xaa) return "dpi";
   return "disable";
 }
-let mouseState = loadLS("pr_mouse", {
-  connected: false,
-  activeStage: 0,
-  xyInd: false,
-  stages: [
-    { x: 800, y: 800, color: "#ff0000" },
-    { x: 1200, y: 1200, color: "#00ff00" },
-    { x: 2400, y: 2400, color: "#0000ff" },
-    { x: 4800, y: 4800, color: "#ff00ff" },
-    { x: 7200, y: 7200, color: "#ffff00" },
-    { x: 12000, y: 12000, color: "#00ffff" },
-  ],
-  poll: 1000, lod: 0, debounce: 2, sleepMin: 5,
-  ledMode: 0, ledBright: 4, ledSpeed: 4, ledColorful: false, ledColor: "#ff0000",
-  rawButtons: [],
-  buttons: { "1": "left", "2": "right", "3": "middle", "4": "forward", "5": "back" },
-});
-if (!mouseState.stages || !mouseState.stages.length || mouseState.stages[0].x == null) {
-  mouseState.stages = (mouseState.stages || []).map(s => ({ x: s.dpi || s.x || 800, y: s.dpi || s.y || 800, color: s.color || "#ff0000" }));
-  if (!mouseState.stages.length) mouseState.stages = [{ x: 800, y: 800, color: "#ff0000" }];
-}
+const DEFAULT_MOUSE_STAGES = [
+  { x: 800, y: 800, color: "#ff0000" },
+  { x: 1200, y: 1200, color: "#00ff00" },
+  { x: 2400, y: 2400, color: "#0000ff" },
+  { x: 4800, y: 4800, color: "#ff00ff" },
+  { x: 7200, y: 7200, color: "#ffff00" },
+  { x: 12000, y: 12000, color: "#00ffff" },
+];
+const DEFAULT_MOUSE_BTNS = { "1": "left", "2": "right", "3": "middle", "4": "forward", "5": "back" };
+const DEFAULT_MOUSE_SUB = "PAW3311 · 258A:0138 (wireless) / 0136 (wired) · 520B Feature Report (MI_01&Col07)";
+const gm3ClampDpi = v => Number.isFinite(+v) ? clamp(Math.round(+v / 100) * 100, 100, 12000) : 800;
+let mouseState = (() => {
+  const raw = loadLS("pr_mouse", null);
+  const src = isPlainObj(raw) ? raw : {};
+  const stages = Array.isArray(src.stages) && src.stages.length
+    ? src.stages.slice(0, 6).filter(isPlainObj).map(s => {
+        const x = gm3ClampDpi(s.x ?? s.dpi ?? 800);
+        const y = gm3ClampDpi(s.y ?? s.dpi ?? x);
+        return { x, y, color: normHex(s.color, "#ff0000") };
+      })
+    : structuredClone(DEFAULT_MOUSE_STAGES);
+  if (!stages.length) stages.push({ x: 800, y: 800, color: "#ff0000" });
+  const btns = { ...DEFAULT_MOUSE_BTNS };
+  if (isPlainObj(src.buttons)) {
+    for (const k of ["1", "2", "3", "4", "5"]) {
+      if (GM3_BTN_DESCS[src.buttons[k]]) btns[k] = src.buttons[k];
+    }
+  }
+  const ledOpts = Array.isArray(src.ledOptions) ? src.ledOptions.filter(isPlainObj) : [];
+  return {
+    connected: false,
+    activeStage: Number.isInteger(src.activeStage) ? clamp(src.activeStage, 0, stages.length - 1) : 0,
+    xyInd: !!src.xyInd,
+    stages,
+    poll: [125, 250, 500, 1000].includes(+src.poll) ? +src.poll : 1000,
+    lod: [0, 1, 2].includes(+src.lod) ? +src.lod : 0,
+    debounce: [2, 4, 6, 8, 10, 12].includes(+src.debounce) ? +src.debounce : 2,
+    sleepMin: Number.isFinite(+src.sleepMin) ? clamp(Math.round(+src.sleepMin), 1, 60) : 5,
+    ledMode: Number.isInteger(src.ledMode) ? clamp(src.ledMode, 0, GM3_LED_MODES.length - 1) : 0,
+    ledBright: Number.isFinite(+src.ledBright) ? clamp(Math.round(+src.ledBright), 0, 9) : 4,
+    ledSpeed: Number.isFinite(+src.ledSpeed) ? clamp(Math.round(+src.ledSpeed), 0, 9) : 4,
+    ledColorful: !!src.ledColorful,
+    ledColor: normHex(src.ledColor, "#ff0000"),
+    ledOptions: ledOpts,
+    rawButtons: [],
+    buttons: btns,
+  };
+})();
 let activeMouseBtn = "1";
 let mouseDirty = false;
+let mouseBusy = false;
+
+async function withMouseBusy(fn) {
+  if (mouseBusy) return;
+  mouseBusy = true;
+  try { await fn(); }
+  finally { mouseBusy = false; }
+}
 
 function markMouseDirty(dirty = true) {
   mouseDirty = dirty;
@@ -3837,9 +4444,12 @@ function setMouseConnectedUi(on, info) {
     $("mouseBatteryPill").textContent = `Battery ${info.battery_pct ?? "—"}%`;
     $("mouseSub").textContent = `PAW3311 · ${info.vid}:${info.pid} · Psd=${(info.psd || []).map(b => b.toString(16)).join(",")} · ${info.online ? "Online" : "Asleep"}`;
   } else {
+    mouseState.rawButtons = [];
     $("mouseConnPill").className = "pill local";
     $("mouseConnPill").textContent = "Not connected";
     $("mouseBatteryPill").classList.add("hidden");
+    $("mouseName").textContent = "LEOBOG Gm3";
+    $("mouseSub").textContent = DEFAULT_MOUSE_SUB;
   }
   markMouseDirty(mouseDirty);
 }
@@ -3847,25 +4457,38 @@ function setMouseConnectedUi(on, info) {
 function ingestGm3Payload(data) {
   if (data.config) {
     const c = data.config;
-    mouseState.poll = c.polling_hz || 1000;
-    mouseState.activeStage = c.active_stage || 0;
-    mouseState.lod = c.lod_code || 0;
-    mouseState.debounce = c.debounce_ms || 2;
-    mouseState.sleepMin = c.sleep_min || 5;
-    mouseState.ledMode = c.led_mode ?? 0;
+    mouseState.poll = [125, 250, 500, 1000].includes(c.polling_hz) ? c.polling_hz : 1000;
+    mouseState.lod = [0, 1, 2].includes(c.lod_code) ? c.lod_code : 0;
+    mouseState.debounce = [2, 4, 6, 8, 10, 12].includes(c.debounce_ms) ? c.debounce_ms : 2;
+    mouseState.sleepMin = Number.isFinite(c.sleep_min) ? clamp(c.sleep_min, 1, 60) : 5;
+    mouseState.ledMode = Number.isInteger(c.led_mode) ? clamp(c.led_mode, 0, GM3_LED_MODES.length - 1) : 0;
     if (Array.isArray(c.stages) && c.stages.length) {
-      mouseState.stages = c.stages.map(s => ({ x: s.x, y: s.y, color: s.color }));
-      mouseState.xyInd = c.stages.some(s => s.x !== s.y);
+      mouseState.stages = c.stages.slice(0, 6).map(s => ({ x: gm3ClampDpi(s.x), y: gm3ClampDpi(s.y), color: normHex(s.color, "#ff0000") }));
+      mouseState.xyInd = mouseState.stages.some(s => s.x !== s.y);
     }
-    if (Array.isArray(c.led_options) && c.led_options[mouseState.ledMode]) {
-      const opt = c.led_options[mouseState.ledMode];
-      mouseState.ledBright = opt.brightness;
-      mouseState.ledSpeed = opt.speed;
-      mouseState.ledColorful = !!opt.colorful;
-      if (opt.colors && opt.colors[0]) mouseState.ledColor = opt.colors[0];
+    mouseState.activeStage = clamp(c.active_stage || 0, 0, Math.max(0, mouseState.stages.length - 1));
+    if (Array.isArray(c.led_options)) {
+      mouseState.ledOptions = c.led_options.map(opt => ({
+        mode_id: opt.mode_id,
+        name: opt.name,
+        brightness: opt.brightness,
+        speed: opt.speed,
+        colorful: !!opt.colorful,
+        flags: opt.flags ?? 0,
+        colors: Array.isArray(opt.colors) ? opt.colors.map(col => normHex(col, "#ff0000")) : [],
+      }));
+      const opt = mouseState.ledOptions.find(o => o.mode_id === mouseState.ledMode) || mouseState.ledOptions[mouseState.ledMode];
+      if (opt) {
+        mouseState.ledBright = opt.brightness;
+        mouseState.ledSpeed = opt.speed;
+        mouseState.ledColorful = !!opt.colorful;
+        if (opt.colors && opt.colors[0]) mouseState.ledColor = normHex(opt.colors[0], "#ff0000");
+      }
     }
   }
-  if (Array.isArray(data.buttons) && data.buttons.length) {
+  if (data.buttons === null) {
+    mouseState.rawButtons = [];
+  } else if (Array.isArray(data.buttons) && data.buttons.length) {
     mouseState.rawButtons = data.buttons.map(b => [b.b0, b.b1, b.b2, b.b3]);
     for (let i = 0; i < 5 && i < data.buttons.length; i++) {
       const b = data.buttons[i];
@@ -3902,10 +4525,10 @@ function renderMouse() {
     row.className = "list-row" + (mouseState.activeStage === i ? " active" : "");
     row.innerHTML =
       `<input type="radio" name="dpiStage" ${mouseState.activeStage === i ? "checked" : ""} aria-label="Active stage ${i+1}">` +
-      `<input type="color" value="${s.color}" aria-label="Stage ${i+1} color">` +
+      `<input type="color" value="${escHtml(normHex(s.color, "#ff0000"))}" aria-label="Stage ${i+1} color">` +
       `<div class="meta"><b>Stage ${i+1}</b></div>` +
-      `<input class="dpi-x" type="number" min="100" max="12000" step="100" value="${s.x}" style="width:82px" title="DPI X">` +
-      (mouseState.xyInd ? `<span style="font-size:11px;color:var(--dim)">/</span><input class="dpi-y" type="number" min="100" max="12000" step="100" value="${s.y}" style="width:82px" title="DPI Y">` : "") +
+      `<input class="dpi-x" type="number" min="100" max="12000" step="100" value="${escHtml(s.x)}" style="width:82px" title="DPI X">` +
+      (mouseState.xyInd ? `<span style="font-size:11px;color:var(--dim)">/</span><input class="dpi-y" type="number" min="100" max="12000" step="100" value="${escHtml(s.y)}" style="width:82px" title="DPI Y">` : "") +
       `<span class="mono" style="font-size:12px;color:var(--dim)">DPI</span>` +
       (mouseState.stages.length > 1 ? `<button class="btn sm ghost" data-rm="${i}" title="Remove stage">×</button>` : "");
     const rad = row.querySelector('input[type="radio"]');
@@ -3914,12 +4537,18 @@ function renderMouse() {
     const dy = row.querySelector('.dpi-y');
     const rm = row.querySelector('[data-rm]');
     rad.onchange = () => { mouseState.activeStage = i; markMouseDirty(true); renderMouse(); };
-    col.oninput = () => { s.color = col.value; markMouseDirty(true); };
-    dx.oninput = () => { s.x = clamp(Math.round((+dx.value || 800) / 100) * 100, 100, 12000); if (!mouseState.xyInd) s.y = s.x; markMouseDirty(true); };
-    if (dy) dy.oninput = () => { s.y = clamp(Math.round((+dy.value || 800) / 100) * 100, 100, 12000); markMouseDirty(true); };
+    col.oninput = () => { s.color = normHex(col.value, s.color); markMouseDirty(true); };
+    dx.oninput = () => { const n = Number(dx.value); if (Number.isFinite(n) && n >= 100 && n <= 12000) { s.x = Math.round(n / 100) * 100; if (!mouseState.xyInd) s.y = s.x; } markMouseDirty(true); };
+    dx.onchange = () => { s.x = gm3ClampDpi(dx.value); dx.value = String(s.x); if (!mouseState.xyInd) s.y = s.x; markMouseDirty(true); };
+    if (dy) {
+      dy.oninput = () => { const n = Number(dy.value); if (Number.isFinite(n) && n >= 100 && n <= 12000) s.y = Math.round(n / 100) * 100; markMouseDirty(true); };
+      dy.onchange = () => { s.y = gm3ClampDpi(dy.value); dy.value = String(s.y); markMouseDirty(true); };
+    }
     if (rm) rm.onclick = () => {
       mouseState.stages.splice(i, 1);
-      mouseState.activeStage = Math.min(mouseState.activeStage, mouseState.stages.length - 1);
+      if (i < mouseState.activeStage) mouseState.activeStage--;
+      else mouseState.activeStage = Math.min(mouseState.activeStage, mouseState.stages.length - 1);
+      mouseState.activeStage = Math.max(0, mouseState.activeStage);
       markMouseDirty(true); renderMouse();
     };
     box.appendChild(row);
@@ -3927,7 +4556,7 @@ function renderMouse() {
   const mbBox = $("mbList"); mbBox.innerHTML = "";
   ["1", "2", "3", "4", "5"].forEach(k => {
     const r = document.createElement("div"); r.className = "list-row" + (activeMouseBtn === k ? " active" : "");
-    r.innerHTML = `<span class="pill local">Btn ${k}</span><div class="meta"><b>${GM3_BTN_LABEL[mouseState.buttons[k]] || "Default"}</b></div>`;
+    r.innerHTML = `<span class="pill local">Btn ${k}</span><div class="meta"><b>${escHtml(GM3_BTN_LABEL[mouseState.buttons[k]] || "Default")}</b></div>`;
     r.onclick = () => {
       activeMouseBtn = k; $("mbSel").textContent = k;
       $("mbAction").value = mouseState.buttons[k] || "left";
@@ -3938,33 +4567,55 @@ function renderMouse() {
   });
 }
 
-async function applyMouseConfig() {
+function buildGm3LedOptionPatch() {
+  const modeId = +mouseState.ledMode;
+  const cached = Array.isArray(mouseState.ledOptions)
+    ? mouseState.ledOptions.find(o => o && o.mode_id === modeId)
+    : null;
+  const colors = cached && Array.isArray(cached.colors) && cached.colors.length
+    ? cached.colors.slice(0, 7)
+    : [];
+  colors[0] = normHex(mouseState.ledColor, colors[0] || "#ff0000");
+  const patch = {
+    mode_id: modeId,
+    brightness: clamp(Math.round(+mouseState.ledBright || 0), 0, 9),
+    speed: clamp(Math.round(+mouseState.ledSpeed || 0), 0, 9),
+    colorful: !!mouseState.ledColorful,
+    colors,
+  };
+  if (cached && Number.isInteger(cached.flags)) patch.flags = cached.flags;
+  return patch;
+}
+
+function applyMouseConfig() {
   if (!mouseState.connected) return;
-  try {
-    const patch = {
-      polling_hz: +mouseState.poll,
-      active_stage: mouseState.activeStage,
-      debounce_ms: +mouseState.debounce,
-      lod_code: +mouseState.lod,
-      sleep_min: +mouseState.sleepMin,
-      led_mode: +mouseState.ledMode,
-      stages: mouseState.stages.map(s => ({ x: s.x, y: mouseState.xyInd ? s.y : s.x, color: s.color })),
-      led_options: [{
-        mode_id: +mouseState.ledMode,
-        name: GM3_LED_MODES[+mouseState.ledMode] || "Steady",
-        brightness: +mouseState.ledBright,
-        speed: +mouseState.ledSpeed,
-        colorful: !!mouseState.ledColorful,
-        flags: 1,
-        colors: [mouseState.ledColor || "#ff0000"],
-      }],
-    };
-    const r = await api("/api/mouse/apply-config", "POST", patch);
-    if (!r.ok) throw new Error(r.error);
-    ingestGm3Payload(r);
-    toast(r.verified ? "Applied to LEOBOG Gm3 & verified!" : "Applied to Gm3 (read-back differed)");
-    log(`gm3 apply-config verified=${r.verified} poll=${r.config?.polling_hz}Hz debounce=${r.config?.debounce_ms}ms`, r.verified ? "ok" : "note");
-  } catch (e) { toast(`Gm3 apply error: ${e.message || e}`); log(`gm3 error: ${e.message || e}`, "err"); }
+  return withMouseBusy(async () => {
+    try {
+      const stages = mouseState.stages.map(s => {
+        if (!Number.isFinite(s.x) || s.x < 100 || s.x > 12000 || !Number.isFinite(s.y) || s.y < 100 || s.y > 12000) {
+          throw new Error("DPI stages must be 100..12000");
+        }
+        const x = gm3ClampDpi(s.x);
+        const y = mouseState.xyInd ? gm3ClampDpi(s.y) : x;
+        return { x, y, color: normHex(s.color, "#ff0000") };
+      });
+      const patch = {
+        polling_hz: +mouseState.poll,
+        active_stage: clamp(mouseState.activeStage, 0, stages.length - 1),
+        debounce_ms: +mouseState.debounce,
+        lod_code: +mouseState.lod,
+        sleep_min: clamp(Math.round(+mouseState.sleepMin || 5), 1, 60),
+        led_mode: +mouseState.ledMode,
+        stages,
+        led_options: [buildGm3LedOptionPatch()],
+      };
+      const r = await api("/api/mouse/apply-config", "POST", patch);
+      if (!r.ok) throw new Error(r.error);
+      ingestGm3Payload(r);
+      toast(r.verified ? "Applied to LEOBOG Gm3 & verified!" : "Applied to Gm3 (read-back differed)");
+      log(`gm3 apply-config verified=${r.verified} poll=${r.config?.polling_hz}Hz debounce=${r.config?.debounce_ms}ms`, r.verified ? "ok" : "note");
+    } catch (e) { toast(`Gm3 apply error: ${e.message || e}`); log(`gm3 error: ${e.message || e}`, "err"); }
+  });
 }
 
 function initMouseHub() {
@@ -3985,7 +4636,20 @@ function initMouseHub() {
   $("mDebounce").onchange = () => { mouseState.debounce = +$("mDebounce").value; $("mDebounceVal").textContent = `${mouseState.debounce} ms`; markMouseDirty(true); };
   $("mSleepPerf").onchange = () => { mouseState.sleepMin = +$("mSleepPerf").value; markMouseDirty(true); };
   $("mXYInd").onchange = () => { mouseState.xyInd = $("mXYInd").checked; markMouseDirty(true); renderMouse(); };
-  $("mLightMode").onchange = () => { mouseState.ledMode = +$("mLightMode").value; markMouseDirty(true); };
+  $("mLightMode").onchange = () => {
+    mouseState.ledMode = +$("mLightMode").value;
+    const cached = Array.isArray(mouseState.ledOptions)
+      ? mouseState.ledOptions.find(o => o && o.mode_id === mouseState.ledMode)
+      : null;
+    if (cached) {
+      mouseState.ledBright = clamp(Math.round(+cached.brightness || 0), 0, 9);
+      mouseState.ledSpeed = clamp(Math.round(+cached.speed || 0), 0, 9);
+      mouseState.ledColorful = !!cached.colorful;
+      if (Array.isArray(cached.colors) && cached.colors[0]) mouseState.ledColor = normHex(cached.colors[0], "#ff0000");
+    }
+    syncMouseInputs();
+    markMouseDirty(true);
+  };
   $("mLightBright").oninput = () => { mouseState.ledBright = +$("mLightBright").value; $("mLightBrightVal").textContent = String(mouseState.ledBright); markMouseDirty(true); };
   $("mLightSpeed").oninput = () => { mouseState.ledSpeed = +$("mLightSpeed").value; $("mLightSpeedVal").textContent = String(mouseState.ledSpeed); markMouseDirty(true); };
   $("mLightColorful").onchange = () => { mouseState.ledColorful = $("mLightColorful").checked; markMouseDirty(true); };
@@ -4003,73 +4667,87 @@ function initMouseHub() {
       renderMouse();
     };
   });
-  $("mbAction").onchange = () => { mouseState.buttons[activeMouseBtn] = $("mbAction").value; saveLS("pr_mouse", mouseState); renderMouse(); };
+  $("mbAction").onchange = () => { mouseState.buttons[activeMouseBtn] = $("mbAction").value; saveLS("pr_mouse", mouseState); markMouseDirty(true); renderMouse(); };
   $("mouseExportBtn").onclick = () => { download("peripheroo-mouse.json", JSON.stringify(mouseState, null, 2) + "\n"); toast("Exported mouse profile"); };
   $("mouseApplyBtn").onclick = applyMouseConfig;
   $("mouseApplyCard").onclick = applyMouseConfig;
   $("mouseLightApplyBtn").onclick = applyMouseConfig;
-  $("mouseButtonsApplyBtn").onclick = async () => {
+  $("mouseButtonsApplyBtn").onclick = () => withMouseBusy(async () => {
     try {
+      const hasLeft = ["1", "2", "3", "4", "5"].some(k => mouseState.buttons[k] === "left");
+      if (!hasLeft) throw new Error("At least one button must remain assigned to Left Click.");
       const flat = [];
-      for (let i = 0; i < 10; i++) {
-        if (i < 5) {
-          const desc = GM3_BTN_DESCS[mouseState.buttons[String(i + 1)]] || GM3_BTN_DESCS.left;
-          flat.push(...desc);
-        } else if (mouseState.rawButtons && mouseState.rawButtons[i]) {
-          flat.push(...mouseState.rawButtons[i]);
-        } else {
-          flat.push(0, 0, 0, 0);
-        }
+      for (let i = 0; i < 5; i++) {
+        const desc = GM3_BTN_DESCS[mouseState.buttons[String(i + 1)]] || GM3_BTN_DESCS.left;
+        flat.push(...desc);
+      }
+      if (Array.isArray(mouseState.rawButtons) && mouseState.rawButtons.length >= 10) {
+        for (let i = 5; i < 10; i++) flat.push(...mouseState.rawButtons[i]);
       }
       const r = await api("/api/mouse/apply-buttons", "POST", { keymap: flat });
       if (!r.ok) throw new Error(r.error);
       ingestGm3Payload(r);
       toast(r.verified ? "Mouse buttons updated & verified!" : "Buttons sent (read-back differed)");
     } catch (e) { toast(`Button apply error: ${e.message || e}`); }
-  };
-  const doReadMouse = async () => {
+  });
+  const doReadMouse = () => withMouseBusy(async () => {
     const r = await api("/api/mouse/read", "POST", {});
     if (!r.ok) throw new Error(r.error);
+    if (Array.isArray(r.warnings) && r.warnings.length) log(`gm3 read warnings: ${r.warnings.join("; ")}`, "note");
     setMouseConnectedUi(true, r.deviceInfo);
     ingestGm3Payload(r);
     toast(`LEOBOG Gm3 refreshed (Battery ${r.deviceInfo?.battery_pct ?? "—"}%)`);
-  };
+  });
   $("mouseRefreshBtn").onclick = () => doReadMouse().catch(e => toast(`Read failed: ${e.message || e}`));
   $("mouseReadBtn2").onclick = () => doReadMouse().catch(e => toast(`Read failed: ${e.message || e}`));
-  $("mouseConnectBtn").onclick = async () => {
+  $("mouseConnectBtn").onclick = () => withMouseBusy(async () => {
     try {
       const r = await api("/api/mouse/connect", "POST", {});
       if (!r.ok) throw new Error(r.error);
+      if (Array.isArray(r.warnings) && r.warnings.length) log(`gm3 connect warnings: ${r.warnings.join("; ")}`, "note");
       setMouseConnectedUi(true, r.deviceInfo);
       ingestGm3Payload(r);
       toast(`Connected LEOBOG Gm3 (Battery ${r.deviceInfo?.battery_pct ?? "—"}%)`);
       log(`gm3 connected: ${r.deviceInfo?.vid}:${r.deviceInfo?.pid} battery=${r.deviceInfo?.battery_pct}%`, "ok");
     } catch (e) { toast(`Gm3 connect failed: ${e.message || e}`); log(`gm3 connect failed: ${e.message || e}`, "err"); }
-  };
-  $("mouseDisconnectBtn").onclick = async () => {
-    await api("/api/mouse/disconnect", "POST", {}).catch(() => {});
-    setMouseConnectedUi(false, null);
-    toast("LEOBOG Gm3 disconnected");
-  };
-  $("mouseResetBtn").onclick = async () => {
-    if (!confirm("Factory reset LEOBOG Gm3 mouse? All DPI stages and button remaps will revert to defaults.")) return;
+  });
+  $("mouseDisconnectBtn").onclick = () => withMouseBusy(async () => {
     try {
-      const r = await api("/api/mouse/reset", "POST", { confirm: true });
+      const r = await api("/api/mouse/disconnect", "POST", {});
       if (!r.ok) throw new Error(r.error);
-      ingestGm3Payload(r);
-      toast("LEOBOG Gm3 reset to factory defaults");
-    } catch (e) { toast(`Reset failed: ${e.message || e}`); }
+      setMouseConnectedUi(false, null);
+      toast("LEOBOG Gm3 disconnected");
+    } catch (e) {
+      toast(`Gm3 disconnect failed: ${e.message || e}`);
+      log(`gm3 disconnect failed: ${e.message || e}`, "err");
+    }
+  });
+  $("mouseResetBtn").onclick = () => {
+    if (!confirm("Factory reset LEOBOG Gm3 mouse? All DPI stages and button remaps will revert to defaults.")) return;
+    withMouseBusy(async () => {
+      try {
+        const r = await api("/api/mouse/reset", "POST", { confirm: true });
+        if (!r.ok) throw new Error(r.error);
+        if (Array.isArray(r.warnings) && r.warnings.length) log(`gm3 reset warnings: ${r.warnings.join("; ")}`, "note");
+        if (r.deviceInfo) setMouseConnectedUi(true, r.deviceInfo);
+        ingestGm3Payload(r);
+        toast("LEOBOG Gm3 reset to factory defaults");
+      } catch (e) { toast(`Reset failed: ${e.message || e}`); }
+    });
   };
   $("mouseScanBtn").onclick = async () => {
-    if (!navigator.hid) { toast("WebHID unavailable in this browser"); return; }
+    if (!navigator.hid) { toast(`WebHID unavailable — use ${driverLabel()} for LEOBOG Gm3`); return; }
     try {
       const picked = await navigator.hid.requestDevice({ filters: [] });
       if (picked.length) {
         const d = picked[0];
+        const vid = d.vendorId.toString(16).padStart(4, "0");
+        const pid = d.productId.toString(16).padStart(4, "0");
         $("mouseName").textContent = d.productName || "HID Device";
-        $("mouseSub").textContent = `Detected ${d.vendorId.toString(16).padStart(4,"0")}:${d.productId.toString(16).padStart(4,"0")}`;
+        $("mouseSub").textContent = `Probed ${vid}:${pid} (WebHID VID:PID probe only — use ${driverLabel()} for live Gm3 tuning)`;
+        toast(`Probed ${vid}:${pid}. Connect via ${driverLabel()} for live Gm3 control.`);
       }
-    } catch (e) { toast(`Scan cancelled: ${e.message || e}`); }
+    } catch (e) { toast(`Probe cancelled: ${e.message || e}`); }
   };
   // Check server mouse status silently on load (no-op in offline/sim mode).
   if (location.search.indexOf("sim=1") === -1) {
@@ -4086,7 +4764,10 @@ function initMouseHub() {
 const GP_LABELS = ["A / Cross", "B / Circle", "X / Square", "Y / Tri", "LB / L1", "RB / R1", "LT / L2", "RT / R2", "Back / Share", "Start / Opt", "L3", "R3", "D-Up", "D-Down", "D-Left", "D-Right", "Home"];
 const GP_DEFAULTS = { dzIn: 8, dzOut: 100, curve: "linear", vibStrong: 100, vibWeak: 70, vibMs: 1000, circularity: false };
 const gpNum = (v, lo, hi, dflt) => Number.isFinite(+v) ? clamp(Math.round(+v), lo, hi) : dflt;
-let gpState = Object.assign({}, GP_DEFAULTS, loadLS("pr_gamepad", {}));
+let gpState = (() => {
+  const raw = loadLS("pr_gamepad", null);
+  return Object.assign({}, GP_DEFAULTS, isPlainObj(raw) ? raw : {});
+})();
 if (!["linear", "aggressive", "precision"].includes(gpState.curve)) gpState.curve = "linear";
 gpState.dzIn = gpNum(gpState.dzIn, 0, 40, 8);
 gpState.dzOut = gpNum(gpState.dzOut, 60, 100, 100);
@@ -4269,14 +4950,16 @@ function gpUpdateTicks(list) {
     const gp = list[i]; if (!gp) continue;
     const axHost = gpEl(`gpSlotAx${i}`), btHost = gpEl(`gpSlotBt${i}`);
     if (axHost) for (let k = 0; k < axHost.children.length; k++) {
-      const v = Math.abs((gp.axes && gp.axes[k]) || 0);
+      const raw = gp.axes && gp.axes[k];
+      const v = typeof raw === "number" && Number.isFinite(raw) ? Math.abs(raw) : 0;
       const el = axHost.children[k], o = (0.2 + 0.8 * clamp(v, 0, 1)).toFixed(2);
       if (el.__o !== o) { el.__o = o; el.style.opacity = o; }
       gpSetClass(el, "on", v > 0.08);
     }
     if (btHost) for (let k = 0; k < btHost.children.length; k++) {
       const b = gp.buttons && gp.buttons[k];
-      const v = typeof b === "number" ? b : (b ? (b.value ?? (b.pressed ? 1 : 0)) : 0);
+      const raw = typeof b === "number" ? b : (b ? (b.value ?? (b.pressed ? 1 : 0)) : 0);
+      const v = typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
       const el = btHost.children[k], o = (0.2 + 0.8 * clamp(v, 0, 1)).toFixed(2);
       if (el.__o !== o) { el.__o = o; el.style.opacity = o; }
       gpSetClass(el, "on", v > 0.08);
@@ -4319,7 +5002,7 @@ function gpPaintLive(gp, f, list) {
   gpSetText("gpInfoIndex", String(gp.index));
   gpSetText("gpInfoConnected", gp.connected === false ? "No" : "Yes");
   gpSetText("gpInfoMapping", gp.mapping || "n/a");
-  gpSetText("gpInfoStamp", typeof gp.timestamp === "number" ? `${gp.timestamp.toFixed(2)} ms` : "—");
+  gpSetText("gpInfoStamp", typeof gp.timestamp === "number" && Number.isFinite(gp.timestamp) ? `${gp.timestamp.toFixed(2)} ms` : "—");
   gpSetText("gpInfoVib", gp.vibrationActuator ? "Yes" : "n/a");
 
   // sticks: raw plots + readouts
@@ -4623,9 +5306,15 @@ function initGamepadHub() {
   gpPoll(); // populate slot strip + empty/connected state before the section is opened
 }
 
+let gpRafId = null;
 function gpLoop() {
-  gpPoll();
-  if (typeof requestAnimationFrame === "function") requestAnimationFrame(gpLoop);
+  if (gpRafId != null) return;
+  const tick = () => {
+    gpPoll();
+    if (typeof requestAnimationFrame === "function") gpRafId = requestAnimationFrame(tick);
+    else gpRafId = null;
+  };
+  tick();
 }
 
 // ---------------------------------------------------------------------------
@@ -4702,8 +5391,16 @@ $("optAutoRead").onchange = () => { state.settings.autoRead = $("optAutoRead").c
 $("optConfirmBatch").onchange = () => { state.settings.confirmBatch = $("optConfirmBatch").checked; saveLS("pr_settings", state.settings); };
 $("optDefaultPhoto").onchange = () => { state.settings.defaultPhoto = $("optDefaultPhoto").checked; saveLS("pr_settings", state.settings); };
 
-// Graceful fallback if keyboard photo fails to load (e.g. standalone offline preview)
+// Graceful fallback if keyboard photos fail to load (e.g. standalone offline preview)
 $("kbPhotoImg").addEventListener("error", () => { if (state.boardView === "photo") setBoardView("keymap"); });
+$("bannerKbImg").addEventListener("error", () => { $("bannerKbImg").style.visibility = "hidden"; });
+
+function applyNativeBranding() {
+  const native = isNativeApp();
+  const srvOpt = $("mode").querySelector('option[value="server"]');
+  if (srvOpt) srvOpt.textContent = native ? "Native (hidapi)" : "Server (hidapi)";
+  transports.server.label = native ? "native driver" : "server driver";
+}
 
 // ---------------------------------------------------------------------------
 // Boot
@@ -4711,6 +5408,7 @@ $("kbPhotoImg").addEventListener("error", () => { if (state.boardView === "photo
 (function boot() {
   const params = new URLSearchParams(location.search);
   const sim = params.get("sim") === "1";
+  applyNativeBranding();
   if (!navigator.hid && !sim) {
     const opt = $("mode").querySelector('option[value="webhid"]');
     opt.disabled = true; opt.textContent += " — unavailable";

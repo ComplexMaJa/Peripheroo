@@ -49,23 +49,23 @@ pub fn parse(buf: &[u8]) -> Result<Capture<'_>> {
         let ts_us = u32le(buf, o) as u64 * 1_000_000 + u32le(buf, o + 4) as u64;
         let incl = u32le(buf, o + 8) as usize;
         o += 16;
-        if o + incl > buf.len() {
+        if incl > buf.len() - o {
             break;
         }
         let p = &buf[o..o + incl];
         o += incl;
-        if p.len() < 28 {
+        if p.len() < 27 {
             continue;
         }
         let hlen = u16le(p, 0) as usize;
-        if hlen > p.len() || hlen < 24 {
+        if hlen > p.len() || hlen < 27 {
             continue;
         }
         // Empirical USBPcap v1 layout (validated: hlen + datalen == caplen):
         // bus@17, dev@19, endpoint@21, transfer@22, datalen@23.
         // NOTE: unaligned u32/u16 reads are fine via from_le_bytes.
         let datalen = u32le(p, 23) as usize;
-        if hlen + datalen != p.len() {
+        if datalen != p.len() - hlen {
             continue;
         }
         packets.push(Packet {
@@ -117,15 +117,15 @@ pub struct OutReport {
 
 /// Distinct interrupt-OUT payloads to one device, in first-seen order.
 pub fn interrupt_out(cap: &Capture, target: DevKey) -> Vec<OutReport> {
-    directed_out(cap, target, TRANSFER_INTERRUPT, false)
+    directed_out(cap, target, TRANSFER_INTERRUPT)
 }
 
 /// Distinct control-OUT payloads (e.g. HidD_SetFeature) to one device.
 pub fn control_out(cap: &Capture, target: DevKey) -> Vec<OutReport> {
-    directed_out(cap, target, TRANSFER_CONTROL, false)
+    directed_out(cap, target, TRANSFER_CONTROL)
 }
 
-fn directed_out(cap: &Capture, target: DevKey, xfer: u8, _in: bool) -> Vec<OutReport> {
+fn directed_out(cap: &Capture, target: DevKey, xfer: u8) -> Vec<OutReport> {
     let mut order: Vec<Vec<u8>> = Vec::new();
     let mut table: HashMap<Vec<u8>, (usize, usize)> = HashMap::new();
     for (i, p) in cap.packets.iter().enumerate() {
@@ -156,4 +156,66 @@ fn directed_out(cap: &Capture, target: DevKey, xfer: u8, _in: bool) -> Vec<OutRe
 
 pub fn read_file(path: &str) -> Result<Vec<u8>> {
     std::fs::read(path).with_context(|| format!("read {path}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pcap_header(dlt: u16) -> Vec<u8> {
+        let mut b = vec![0u8; 24];
+        b[0..4].copy_from_slice(&0xA1B2C3D4u32.to_le_bytes());
+        b[20..22].copy_from_slice(&dlt.to_le_bytes());
+        b
+    }
+
+    fn push_pkt(buf: &mut Vec<u8>, bus: u16, dev: u16, ep: u8, xfer: u8, data: &[u8]) {
+        let hlen = 27u16;
+        let mut hdr = vec![0u8; hlen as usize];
+        hdr[0..2].copy_from_slice(&hlen.to_le_bytes());
+        hdr[17..19].copy_from_slice(&bus.to_le_bytes());
+        hdr[19..21].copy_from_slice(&dev.to_le_bytes());
+        hdr[21] = ep;
+        hdr[22] = xfer;
+        hdr[23..27].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        let incl = (hdr.len() + data.len()) as u32;
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&500u32.to_le_bytes());
+        buf.extend_from_slice(&incl.to_le_bytes());
+        buf.extend_from_slice(&incl.to_le_bytes());
+        buf.extend_from_slice(&hdr);
+        buf.extend_from_slice(data);
+    }
+
+    #[test]
+    fn parse_valid_packets_and_devices() {
+        let mut b = pcap_header(249);
+        let desc = [
+            0x12, 0x01, 0, 2, 0, 0, 0, 64, 0x16, 0x04, 0x72, 0x73, 0, 1, 1, 2, 0, 1,
+        ];
+        push_pkt(&mut b, 1, 3, 0x80, TRANSFER_CONTROL, &desc);
+        push_pkt(&mut b, 1, 3, 0x04, TRANSFER_INTERRUPT, &[0x01, 0x07, 0x01]);
+        push_pkt(&mut b, 1, 3, 0x04, TRANSFER_INTERRUPT, &[0x01, 0x07, 0x01]);
+        let cap = parse(&b).unwrap();
+        assert_eq!(cap.packets.len(), 3);
+        let devs = devices(&cap);
+        assert_eq!(devs.get(&DevKey { bus: 1, dev: 3 }), Some(&(0x0416, 0x7372)));
+        let out = interrupt_out(&cap, DevKey { bus: 1, dev: 3 });
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].count, 2);
+    }
+
+    #[test]
+    fn parse_rejects_bad_headers_and_handles_overflow_incl() {
+        assert!(parse(&[0; 10]).is_err());
+        assert!(parse(&pcap_header(1)).is_err());
+
+        let mut b = pcap_header(249);
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&u32::MAX.to_le_bytes());
+        b.extend_from_slice(&u32::MAX.to_le_bytes());
+        let cap = parse(&b).unwrap();
+        assert!(cap.packets.is_empty());
+    }
 }

@@ -174,8 +174,17 @@ pub fn side_light_write(cfg: LightConfig, ms_tag: u16) -> [u8; 64] {
 
 /// Build one custom per-key RGB page packet (`E-YOOSO.exe` `004A5950`).
 pub fn custom_light_page(profile_idx: u8, page: u8, rgb_bytes: &[u8]) -> Result<[u8; 64]> {
+    if page > 7 {
+        bail!("custom RGB page index must be 0..=7 (got {page})");
+    }
     if rgb_bytes.len() > 54 {
         bail!("custom RGB page payload exceeds 54 bytes (got {})", rgb_bytes.len());
+    }
+    if rgb_bytes.len() % 3 != 0 {
+        bail!(
+            "custom RGB page payload length must be a multiple of 3 (got {})",
+            rgb_bytes.len()
+        );
     }
     let mut r = [0u8; 64];
     r[0] = 0x01;
@@ -347,10 +356,15 @@ pub fn parse_sleep_answer(buf: &[u8]) -> Option<SleepInfo> {
 
 fn quiet_drain(t: &dyn Transport) {
     let mut buf = [0u8; 64];
-    for _ in 0..8 {
+    let mut empties = 0u8;
+    for _ in 0..10 {
+        if empties >= 2 {
+            break;
+        }
         match t.read_timeout(&mut buf, 18) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+            Ok(0) => empties += 1,
+            Err(_) => break,
+            Ok(_) => empties = 0,
         }
     }
 }
@@ -372,9 +386,11 @@ fn send_and_parse<T>(
         if rem.is_zero() {
             break;
         }
-        match t.read_timeout(&mut buf, rem.as_millis() as i32) {
+        let wait_ms = rem.as_millis().clamp(1, i32::MAX as u128) as i32;
+        match t.read_timeout(&mut buf, wait_ms) {
             Ok(0) => continue,
             Ok(m) => {
+                let m = m.min(buf.len());
                 tr.note(format!("rx {what}: {}", hex::encode(&buf[..m.min(20)])));
                 if let Some(v) = parse(&buf[..m]) {
                     return Ok(v);
@@ -396,6 +412,13 @@ pub fn get_side_light(t: &dyn Transport, tr: &mut Trace) -> Result<LightConfig> 
 
 /// Write KB RGB lighting (`0x07`) and read it back for verification.
 pub fn set_kb_light(t: &dyn Transport, cfg: LightConfig, tr: &mut Trace) -> Result<LightConfig> {
+    if (cfg.mode as usize) >= KB_LIGHT_MODES.len() {
+        bail!(
+            "keyboard light mode must be 0..={} (got {})",
+            KB_LIGHT_MODES.len() - 1,
+            cfg.mode
+        );
+    }
     let pkt = kb_light_write(cfg, current_ms_tag());
     t.write_output_report(&pkt)?;
     tr.note(format!(
@@ -409,6 +432,13 @@ pub fn set_kb_light(t: &dyn Transport, cfg: LightConfig, tr: &mut Trace) -> Resu
 
 /// Write Side / Atmosphere light (`0x08`) and read it back for verification.
 pub fn set_side_light(t: &dyn Transport, cfg: LightConfig, tr: &mut Trace) -> Result<LightConfig> {
+    if (cfg.mode as usize) >= SIDE_LIGHT_MODES.len() {
+        bail!(
+            "side light mode must be 0..={} (got {})",
+            SIDE_LIGHT_MODES.len() - 1,
+            cfg.mode
+        );
+    }
     let pkt = side_light_write(cfg, current_ms_tag());
     t.write_output_report(&pkt)?;
     tr.note(format!(
@@ -579,5 +609,123 @@ mod tests {
         assert_eq!(&rst[..7], &[0x01, 0x14, 0x00, 0x00, 0x00, 0x01, 0x01]);
         let lw = system_set_win_lock(1, 0, 1, 0);
         assert_eq!(&lw[..17], &[0x01, 0x14, 0x00, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1]);
+    }
+
+    #[test]
+    fn custom_light_page_rejects_oversize_unaligned_and_oob_page() {
+        assert!(custom_light_page(0, 8, &[0; 18]).is_err());
+        assert!(custom_light_page(0, 0, &[0; 55]).is_err());
+        assert!(custom_light_page(0, 0, &[1, 2]).is_err());
+        assert!(custom_light_page(0, 7, &[1, 2, 3]).is_ok());
+    }
+
+    #[test]
+    fn parse_light_and_sleep_reject_short_or_wrong_cmd_and_saturate() {
+        assert!(parse_kb_light_answer(&[0x01, 0x07, 0, 0, 0, 0x0c]).is_none());
+        assert!(parse_side_light_answer(&[
+            0x01, 0x07, 0, 0, 0, 0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ])
+        .is_none());
+        let max_rx = [
+            0x01, 0x07, 0, 0, 0, 0x0c, 0, 255, 255, 1, 2, 3, 4, 5, 6, 7, 1, 8,
+        ];
+        let parsed = parse_kb_light_answer(&max_rx).unwrap();
+        assert_eq!(parsed.brightness, 5);
+        assert_eq!(parsed.speed, 5);
+        assert!(parse_sleep_answer(&[0x01, 0x14, 0x02, 0, 0, 0]).is_none());
+        assert!(parse_sleep_answer(&[0x01, 0x14, 0x01, 0, 0, 0, 0, 0, 0, 0, 60, 0, 120]).is_none());
+    }
+
+    struct RecordingTransport {
+        sent: std::sync::Mutex<Vec<[u8; 64]>>,
+        rx: std::sync::Mutex<std::collections::VecDeque<Vec<u8>>>,
+    }
+
+    impl Transport for RecordingTransport {
+        fn write_output_report(&self, data: &[u8]) -> Result<usize> {
+            let mut pkt = [0u8; 64];
+            let n = data.len().min(64);
+            pkt[..n].copy_from_slice(&data[..n]);
+            self.sent.lock().unwrap().push(pkt);
+            Ok(data.len())
+        }
+        fn read_timeout(&self, buf: &mut [u8], _ms: i32) -> Result<usize> {
+            match self.rx.lock().unwrap().pop_front() {
+                Some(v) => {
+                    let n = v.len().min(buf.len());
+                    buf[..n].copy_from_slice(&v[..n]);
+                    Ok(n)
+                }
+                None => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn set_light_validates_mode_and_custom_light_sends_8_pages_plus_mode_17() {
+        let t = RecordingTransport {
+            sent: Default::default(),
+            rx: Default::default(),
+        };
+        let mut tr = Trace::default();
+        assert!(set_kb_light(&t, LightConfig { mode: 18, ..Default::default() }, &mut tr).is_err());
+        assert!(set_side_light(&t, LightConfig { mode: 6, ..Default::default() }, &mut tr).is_err());
+        assert!(t.sent.lock().unwrap().is_empty());
+
+        let grid = [[[0x11u8, 0x22, 0x33]; MATRIX_COLS]; MATRIX_ROWS];
+        set_custom_light(&t, &grid, 0, &mut tr).unwrap();
+        let sent = t.sent.lock().unwrap();
+        assert_eq!(sent.len(), 9);
+        for i in 0..7 {
+            assert_eq!(sent[i][1], CMD_CUSTOM_LIGHT);
+            assert_eq!(sent[i][4], i as u8);
+            assert_eq!(sent[i][5], 54);
+        }
+        assert_eq!(sent[7][1], CMD_CUSTOM_LIGHT);
+        assert_eq!(sent[7][4], 7);
+        assert_eq!(sent[7][5], 18);
+        assert_eq!(sent[8][1], CMD_KB_LIGHT);
+        assert_eq!(sent[8][5], 0x0e);
+        assert_eq!(sent[8][6], 17);
+        assert_eq!(sent[8][7], 0); // brightness 0 clamped to 1 -> wire 0
+        assert_eq!(sent[8][8], 2); // speed 3 -> wire 2
+        assert_eq!(&sent[8][9..12], &[255, 255, 255]);
+        assert_eq!(sent[8][16], 0);
+    }
+
+    #[test]
+    fn send_and_parse_skips_wrong_cmd_and_clamps_oversized_read() {
+        struct OversizedRead(std::sync::Mutex<u8>);
+        impl Transport for OversizedRead {
+            fn write_output_report(&self, data: &[u8]) -> Result<usize> {
+                Ok(data.len())
+            }
+            fn read_timeout(&self, buf: &mut [u8], _ms: i32) -> Result<usize> {
+                let mut step = self.0.lock().unwrap();
+                *step += 1;
+                match *step {
+                    1 | 2 => Ok(0), // quiet_drain empties
+                    3 => {
+                        buf[0] = 0x01;
+                        buf[1] = 0x08; // wrong command
+                        buf[5] = 0x0c;
+                        Ok(99) // bogus > buf.len() must not panic
+                    }
+                    4 => {
+                        let resp = [
+                            0x01, 0x07, 0, 0, 0, 0x0c, 2, 4, 2, 255, 0, 0, 0, 0, 0, 5, 1, 0,
+                        ];
+                        buf[..resp.len()].copy_from_slice(&resp);
+                        Ok(resp.len())
+                    }
+                    _ => Ok(0),
+                }
+            }
+        }
+        let t = OversizedRead(Default::default());
+        let mut tr = Trace::default();
+        let cfg = get_kb_light(&t, &mut tr).unwrap();
+        assert_eq!(cfg.mode, 2);
+        assert_eq!(cfg.brightness, 5);
     }
 }

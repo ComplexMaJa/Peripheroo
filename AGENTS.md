@@ -1,11 +1,13 @@
-# E-YOOSO Web Driver — Agent Handoff
+# Peripheroo (E-YOOSO & LEOBOG Gm3) — Agent Handoff
 
 ## 1. What this is
 
 Rust replacement for the E-YOOSO magnetic-axis keyboard software
 (`C:\Program Files (x86)\E-YOOSO MAGNETIC AXIS KEYBOARD\E-YOOSO.exe` + `witmodSdk.dll`,
-Qt5 C++ app by Witmod).
-Workspace: `eyooso-web-driver` (Cargo workspace, 6 crates).
+Qt5 C++ app by Witmod) and LEOBOG Gm3 mouse software (`OemDrv.exe`).
+Workspace: `peripheroo` (`d:\Code\peripheroo`, Cargo workspace, **7 crates**:
+`eyooso-hid`, `eyooso-protocol`, `eyooso-profile`, `eyooso-cli`, `eyooso-web`,
+`peripheroo-desktop`, `leobog-gm3`). All crates are currently `version = "0.1.0"`.
 Release binaries (built into `target\release\`, optionally copied to `dist\`):
 `peripheroo.exe` (native `tao`+`wry` desktop app), `eyooso-web.exe` (Axum +
 embedded WebHID page on `127.0.0.1:3030`), and `eyooso.exe` (CLI).
@@ -73,15 +75,46 @@ protocol and solved the two-month actuation targeting bug:
   contains `WitmodConfig.ini`, `SeniorKeyConfig.xml`, `appProfile_Default.xml`, and
   two empty `appProfile_Magnetic.xml` files under `7153_AUSXHERGB\<device-uid>\`.
 
-## 4. Verification status (2026-12-26)
+## 4. Verification status
 
-- **Rust tests**: `cargo test --workspace` green (`eyooso-protocol` 14/14,
-  `eyooso-profile` 4/4, zero warnings).
-- **DOM regression harness**: `tools/page-test` (`npm test`) — **26/26 passed**
-  (layout, 15.00u rows, bottom row, auto-read snapshot, `ESC` QT `0.0` preservation,
-  `calibrated` status 0, `RCTRL (5,12)` `0x0d` write, WASD batch write, XML round-trip,
-  WebHID `0x01`/`0x00`/`0x0d` report normalization, interference guards).
-- **Release build**: `dist\eyooso.exe` and `dist\eyooso-web.exe` match `target\release\`.
+### 2026-12-26 baseline (last executed)
+- **Rust tests**: `cargo test --workspace` green (26/26 total: `eyooso-protocol` 19/19,
+  `eyooso-profile` 4/4, `leobog-gm3` 3/3, zero warnings).
+- **DOM regression harness**: `tools/page-test` (`npm test`) — **93/93 passed**
+  (`test.mjs` 39/39, `gamepad.test.mjs` 54/54).
+- **Release build**: `dist\eyooso.exe`, `dist\eyooso-web.exe`, and `dist\peripheroo.exe`
+  matched `target\release\` prior to the 2026-12-27 audit.
+
+### 2026-12-27 V1.0 audit pass (code reviewed; commands **pending execution** in `d:\Code\peripheroo`)
+- `eyooso-hid`, `eyooso-protocol`, `eyooso-profile`, `eyooso-cli`:
+  FF1B preference, empty/zero-len buffer guards, `custom_light_page` page/alignment
+  checks, `quiet_drain` + `wait_ms`/len clamps, `magnetic_write_cells` mode/travel
+  bounds, `mm_to_x10` NaN/Inf guard, `from_xml` BOM + `validate()`, CLI `resolve_qt`
+  (separate `0x0d` QT preserved, `--qt-*` rejected when RT off), `pcap.rs` overflow/27B
+  USBPcap v1 header fixes, `write_exp.rs` bounds guards. New unit tests added in all 4 crates.
+- `leobog-gm3`, `eyooso-web/src/mouse.rs`:
+  non-ASCII `parse_hex_rgb` panic fix, lossless `Gm3LedOptionPatch` (omitted `flags`/colors
+  preserved verbatim; explicit `flags` overwrites `0..=127`), strict config/stage/DPI/LED
+  validation, `MAX_PAYLOAD_LEN = 512` + short-reply rejection in `xfer`, RAII `BusyGuard`
+  (incl. `disconnect`), 40B keymap merge preserving bytes `20..40`, `verify_config_patch`
+  covering LOD/active_stage/led_options, `warnings[]` and partial-failure cache handling.
+  New unit tests added in both files.
+- `eyooso-web/src/{lib,main}.rs`, `peripheroo-desktop`:
+  RAII `Arc<OpGuard>` + `disconnect` race fix, `parse_rgb_hex` non-ASCII fix, NaN/Inf
+  checks, `resolve_target_cell` / `resolve_rt_fields`, strict `parse_custom_light_grid`
+  and `validate_sleep` (`10..=3600` / `60..=7200`, `light <= deep`), batch caps,
+  loopback `Host`/`Origin`/`Sec-Fetch-Site` security middleware + headers,
+  `window.__PERIPHEROO_NATIVE__ = true` + dark-theme init script, single-instance mutex,
+  error log/`MessageBoxW`, clipboard/navigation/download guards, graceful shutdown.
+  New unit tests added in `eyooso-web/src/lib.rs`.
+- `eyooso-web/static/index.html`, `tools/page-test/test.mjs`:
+  Native/WebHID/Sim parity for `0x07`/`0x08`/`0x09` (8 pages + mode `17`)/`0x14`,
+  `Native (hidapi)` branding, `#lightSleep` seconds unification + `#kbSleep` sync,
+  `#rgbColor` swatch sync, `refreshControls()` utility button states, `#mLightMode`
+  cached `ledOptions` loading, `rawButtons` clear on disconnect/`buttons: null`,
+  `#perfSpeedApply` NaN guard, `escHtml` XSS fixes, strict XML/JSON import validation,
+  `loadLS` shape guards, macro recorder safety, delayed blob `revokeObjectURL`, and
+  banner/grid responsive layout fixes. New DOM checks added in `test.mjs`.
 - **Live hardware CLI verification**:
   - `device-info auto`: exact identity/build/token/`4.0mm`/speed `3`/rate `8`.
   - `calibrated auto`: `status=4 (idle / unknown) cells=0`.
@@ -141,6 +174,24 @@ protocol and solved the two-month actuation targeting bug:
     and `keymap` (`0x41`/`0x01`, wire descriptors `[0x01, 1..5, 0x01, 0x00]`).
   - Baseline mouse state preserved: `1000 Hz`, `2 ms` debounce, `5 min` sleep, active stage `0`
     (`800, 1200, 2400, 4800, 7200, 12000` DPI).
+  - API contract (2026-12-27): `POST /api/mouse/apply-config` uses `Gm3LedOptionPatch`
+    (all fields except `mode_id` optional; omitting `flags` or trailing `colors` preserves
+    hardware bytes; explicit `flags` in `0..=127` overwrites bits). `POST /api/mouse/apply-buttons`
+    accepts `20..=40B` (`%4==0`, enforces Left Click `b0==1 && (b1==1 || b1==0x11)`) and
+    merges `<40B` writes onto the live 40B keymap so bytes `len..40` are preserved.
+    `POST /api/mouse/disconnect` acquires `BusyGuard`.
+- **Keyboard lighting/system wire notes (WebHID + Rust parity)**:
+  - `0x09` custom RGB uploads 8 pages (`7×54B + 1×18B`, 6×22 row-major) followed by
+    `0x07` mode `17` (`bri=1..5`, `spd=3`, RGB white, `dirOpt=0`, `colorful=0`).
+  - `0x14` sleep query response does NOT filter on `buf[5]` (live RX[23] has `buf[5]=0x00`);
+    server validates `lightSleepSec` `10..=3600`, `deepSleepSec` `60..=7200`, `light <= deep`.
+- **Desktop & Security (`peripheroo-desktop`, `eyooso-web`)**:
+  - `peripheroo-desktop` injects `window.__PERIPHEROO_NATIVE__ = true` before page load
+    and serves on `127.0.0.1:3031..3035` (ephemeral fallback).
+  - `security_middleware` rejects non-loopback `Host`, non-loopback/null `Origin`, and
+    `Sec-Fetch-Site` other than `same-origin`/`none` on `/api/*`, and sets
+    `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+    `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/*`.
 
 ## 8. Gamepad tester (web UI, 2026-12-26)
 
@@ -171,8 +222,21 @@ protocol and solved the two-month actuation targeting bug:
 - Tests: `tools/page-test/gamepad.test.mjs` (54 checks) + `test.mjs` (39 checks) run by
   `npm test`.
 
-## 9. Open optional items
+## 9. Open items (V1.0 release readiness)
 
-- Manual live browser-direct WebHID chooser test (disconnect Server mode first).
-- Calibration start/stop UI wrapping `18 07` if ever desired.
-- Support for additional Witmod keymaps (`7186_AUSHERGB`, etc.) via `/api/layout`.
+- Re-run `cargo check --workspace --all-targets`, `cargo test --workspace`,
+  `npm test` in `tools/page-test`, and `cargo build --release` in `d:\Code\peripheroo`.
+- Run `git status` and a quick secret/personal-path scan after reopening `d:\Code\peripheroo`.
+- Add `LICENSE` and `CHANGELOG.md` (not currently present), and decide whether to bump
+  all 7 crates from `0.1.0` to `1.0.0`.
+- Review redistribution rights for vendor-extracted `keyboard-7153.png` and `mouse-gm3.png`.
+- Manual live hardware smoke tests: `peripheroo.exe` (Native mode lighting/custom/sleep/Win Lock,
+  Gm3 mode switch + button save, JSON/XML export, dark mode, single-instance) and browser-direct
+  WebHID chooser (disconnect Native/Server first).
+- Minor follow-ups: check `eyooso-web/Cargo.toml` for unused `tower-http`/`hex` deps;
+  align `set_keys` rejection of `qt_* > 0` when `rapid_trigger: false` with `set_key`;
+  note Gm3 lighting UI sliders cap at `0..9` while protocol allows `0..15`;
+  consider separating `mouseDirty` for config vs buttons, reverting `#lightSleep` on write error,
+  and displaying non-preset firmware sleep values if returned by hardware.
+- Optional features: calibration start/stop UI (`18 07`), additional Witmod keymaps
+  (`7186_AUSHERGB`, etc.) via `/api/layout`, CI `cargo clippy` / `fmt --check` / release workflow.

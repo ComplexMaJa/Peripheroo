@@ -2,9 +2,10 @@
 //! and native desktop shell (`peripheroo-desktop`).
 
 use axum::{
-    extract::State,
-    http::header,
-    response::{Html, IntoResponse, Json},
+    extract::{Request, State},
+    http::{header, HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Json, Response},
     routing::{get, post},
     Router,
 };
@@ -33,8 +34,21 @@ struct AppState {
     device_info: Mutex<Option<DeviceSummary>>,
     session_ready: AtomicBool,
     busy: AtomicBool,
-    op: Mutex<String>,
+    op: std::sync::Mutex<String>,
     log: Mutex<Vec<String>>,
+}
+
+struct OpGuard {
+    state: Arc<AppState>,
+}
+
+impl Drop for OpGuard {
+    fn drop(&mut self) {
+        let mut op = self.state.op.lock().unwrap_or_else(|e| e.into_inner());
+        *op = "idle".into();
+        drop(op);
+        self.state.busy.store(false, Ordering::SeqCst);
+    }
 }
 
 impl AppState {
@@ -47,26 +61,36 @@ impl AppState {
         }
     }
 
-    async fn try_start_op(&self, label: &str) -> bool {
+    fn try_start_op(self: &Arc<Self>, label: &str) -> Option<Arc<OpGuard>> {
         if self
             .busy
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return false;
+            return None;
         }
-        *self.op.lock().await = label.to_string();
-        true
+        {
+            let mut op = self.op.lock().unwrap_or_else(|e| e.into_inner());
+            *op = label.to_string();
+        }
+        Some(Arc::new(OpGuard {
+            state: Arc::clone(self),
+        }))
     }
 
-    async fn end_op(&self) {
-        *self.op.lock().await = "idle".into();
-        self.busy.store(false, Ordering::SeqCst);
+    fn current_op(&self) -> String {
+        self.op.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
-fn busy_json(op: &str) -> Json<Value> {
-    Json(json!({"ok": false, "busy": true, "error": format!("device busy: {op}")}))
+fn busy_json(state: &AppState) -> Json<Value> {
+    let op = state.current_op();
+    let error = if op == "idle" {
+        "device busy".to_string()
+    } else {
+        format!("device busy: {op}")
+    };
+    Json(json!({"ok": false, "busy": true, "error": error}))
 }
 
 fn trace_json(tr: &Trace) -> Value {
@@ -177,24 +201,37 @@ fn valid_cell(row: u8, col: u8) -> Result<(), String> {
     }
 }
 
+const MAX_BATCH_CELLS: usize = MATRIX_ROWS * MATRIX_COLS;
+const MAX_CUSTOM_LIGHT_ENTRIES: usize = MATRIX_ROWS * MATRIX_COLS * 4;
+const SLEEP_LIGHT_MIN_S: u16 = 10;
+const SLEEP_LIGHT_MAX_S: u16 = 3600;
+const SLEEP_DEEP_MIN_S: u16 = 60;
+const SLEEP_DEEP_MAX_S: u16 = 7200;
+
 fn valid_mm(mm: f32, what: &str) -> Result<u8, String> {
-    if !(MM_MIN..=MM_MAX).contains(&mm) {
+    if !mm.is_finite() || !(MM_MIN..=MM_MAX).contains(&mm) {
         return Err(format!("{what} must be {MM_MIN}..={MM_MAX}mm (got {mm})"));
     }
     Ok(session::mm_to_x10(mm))
 }
 
 fn valid_qt_mm(mm: f32, what: &str) -> Result<u8, String> {
-    if !(0.0..=MM_MAX).contains(&mm) {
+    if !mm.is_finite() || !(0.0..=MM_MAX).contains(&mm) {
         return Err(format!("{what} must be 0.0..={MM_MAX}mm (got {mm})"));
     }
     Ok(session::mm_to_x10(mm))
 }
 
 fn resolve_target_cell(row: Option<u8>, col: Option<u8>, key: Option<u8>) -> Result<(u8, u8), String> {
-    if let (Some(r), Some(c)) = (row, col) {
-        valid_cell(r, c)?;
-        return Ok((r, c));
+    match (row, col) {
+        (Some(r), Some(c)) => {
+            valid_cell(r, c)?;
+            return Ok((r, c));
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            return Err("provide both row and col (or key id)".into());
+        }
+        (None, None) => {}
     }
     if let Some(id) = key {
         let def = find_key_by_id(id)
@@ -202,6 +239,59 @@ fn resolve_target_cell(row: Option<u8>, col: Option<u8>, key: Option<u8>) -> Res
         return Ok((def.row, def.col));
     }
     Err("provide (row, col) or key id".into())
+}
+
+fn resolve_rt_fields(
+    cur: KeyRecord,
+    req_rt: Option<bool>,
+    qt_press_opt: Option<u8>,
+    qt_release_opt: Option<u8>,
+) -> Result<(bool, u8, u8), String> {
+    let rapid = req_rt.unwrap_or_else(|| cur.rapid_trigger());
+    if !rapid {
+        if qt_press_opt.is_some_and(|v| v > 0) || qt_release_opt.is_some_and(|v| v > 0) {
+            return Err("qt_press_mm / qt_release_mm > 0 requires rapid_trigger: true".into());
+        }
+        return Ok((false, 0, 0));
+    }
+    let p = qt_press_opt.unwrap_or_else(|| {
+        if !cur.rapid_trigger() && cur.qt_press_x10 == 0 {
+            1
+        } else {
+            cur.qt_press_x10
+        }
+    });
+    let r = qt_release_opt.unwrap_or_else(|| {
+        if cur.rapid_trigger() && cur.qt_press_x10 != cur.qt_release_x10 {
+            cur.qt_release_x10
+        } else if qt_press_opt.is_some() {
+            p
+        } else if !cur.rapid_trigger() && cur.qt_release_x10 == 0 {
+            p
+        } else {
+            cur.qt_release_x10
+        }
+    });
+    Ok((true, p, r))
+}
+
+fn validate_sleep(light_sleep_s: u16, deep_sleep_s: u16) -> Result<(), String> {
+    if !(SLEEP_LIGHT_MIN_S..=SLEEP_LIGHT_MAX_S).contains(&light_sleep_s) {
+        return Err(format!(
+            "lightSleepSec must be {SLEEP_LIGHT_MIN_S}..={SLEEP_LIGHT_MAX_S}s (got {light_sleep_s})"
+        ));
+    }
+    if !(SLEEP_DEEP_MIN_S..=SLEEP_DEEP_MAX_S).contains(&deep_sleep_s) {
+        return Err(format!(
+            "deepSleepSec must be {SLEEP_DEEP_MIN_S}..={SLEEP_DEEP_MAX_S}s (got {deep_sleep_s})"
+        ));
+    }
+    if light_sleep_s > deep_sleep_s {
+        return Err(format!(
+            "lightSleepSec ({light_sleep_s}s) must not exceed deepSleepSec ({deep_sleep_s}s)"
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -249,14 +339,95 @@ fn light_json(c: LightConfig) -> Value {
 }
 
 fn parse_rgb_hex(s: &str) -> Result<[u8; 3], String> {
-    let t = s.trim().trim_start_matches('#');
-    if t.len() != 6 {
+    let trimmed = s.trim();
+    let t = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if t.len() != 6 || !t.is_ascii() || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(format!("color must be #RRGGBB (got {s:?})"));
     }
     let r = u8::from_str_radix(&t[0..2], 16).map_err(|_| format!("bad hex color {s:?}"))?;
     let g = u8::from_str_radix(&t[2..4], 16).map_err(|_| format!("bad hex color {s:?}"))?;
     let b = u8::from_str_radix(&t[4..6], 16).map_err(|_| format!("bad hex color {s:?}"))?;
     Ok([r, g, b])
+}
+
+fn parse_custom_light_grid(
+    colors: &HashMap<String, String>,
+) -> Result<([[[u8; 3]; MATRIX_COLS]; MATRIX_ROWS], usize), String> {
+    if colors.len() > MAX_CUSTOM_LIGHT_ENTRIES {
+        return Err(format!(
+            "too many custom light entries ({}, max {MAX_CUSTOM_LIGHT_ENTRIES})",
+            colors.len()
+        ));
+    }
+    let mut grid = [[[0u8; 3]; MATRIX_COLS]; MATRIX_ROWS];
+    let mut count = 0usize;
+    for (k, v) in colors {
+        let mut parts = k.split(',');
+        let (Some(rs), Some(cs), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(format!("invalid cell key {k:?} (expected \"row,col\")"));
+        };
+        let (Ok(r), Ok(c)) = (rs.trim().parse::<usize>(), cs.trim().parse::<usize>()) else {
+            return Err(format!(
+                "invalid cell key {k:?} (expected numeric \"row,col\")"
+            ));
+        };
+        if r >= MATRIX_ROWS || c >= MATRIX_COLS {
+            return Err(format!(
+                "cell ({r}, {c}) out of range (rows 0..{MATRIX_ROWS}, cols 0..{MATRIX_COLS})"
+            ));
+        }
+        let rgb = parse_rgb_hex(v).map_err(|e| format!("cell ({r}, {c}): {e}"))?;
+        grid[r][c] = rgb;
+        count += 1;
+    }
+    Ok((grid, count))
+}
+
+fn verify_kb_light(want: LightConfig, back: LightConfig, check_bg: bool) -> (bool, Vec<&'static str>) {
+    let mut mismatches = Vec::new();
+    if back.mode != want.mode {
+        mismatches.push("mode");
+    }
+    if back.brightness != want.brightness {
+        mismatches.push("brightness");
+    }
+    if back.speed != want.speed {
+        mismatches.push("speed");
+    }
+    if (back.r, back.g, back.b) != (want.r, want.g, want.b) {
+        mismatches.push("color");
+    }
+    if check_bg && (back.bg_r, back.bg_g, back.bg_b) != (want.bg_r, want.bg_g, want.bg_b) {
+        mismatches.push("bgColor");
+    }
+    if back.colorful != want.colorful {
+        mismatches.push("colorful");
+    }
+    (mismatches.is_empty(), mismatches)
+}
+
+fn verify_side_light(want: LightConfig, back: LightConfig) -> (bool, Vec<&'static str>) {
+    let mut mismatches = Vec::new();
+    if back.mode != want.mode {
+        mismatches.push("mode");
+    }
+    if back.brightness != want.brightness {
+        mismatches.push("brightness");
+    }
+    if back.speed != want.speed {
+        mismatches.push("speed");
+    }
+    if want.mode != 5 {
+        if back.colorful != want.colorful {
+            mismatches.push("colorful");
+        }
+        if (want.mode == 0 || want.colorful == 0)
+            && (back.r, back.g, back.b) != (want.r, want.g, want.b)
+        {
+            mismatches.push("color");
+        }
+    }
+    (mismatches.is_empty(), mismatches)
 }
 
 #[derive(Deserialize)]
@@ -311,36 +482,40 @@ struct ConfirmReq {
 }
 
 async fn get_light(State(state): State<Arc<AppState>>) -> Json<Value> {
-    if !state.try_start_op("reading lighting").await {
-        return busy_json(&state.op.lock().await);
-    }
+    let Some(op_guard) = state.try_start_op("reading lighting") else {
+        return busy_json(&state);
+    };
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
             let kb = lighting::get_kb_light(dev, &mut tr)?;
-            let side = lighting::get_side_light(dev, &mut tr).ok();
-            Ok::<_, anyhow::Error>((kb, side, trace_json(&tr)))
+            let (side, side_err) = match lighting::get_side_light(dev, &mut tr) {
+                Ok(s) => (Some(s), None),
+                Err(e) => (None, Some(format!("{e:#}"))),
+            };
+            Ok::<_, anyhow::Error>((kb, side, side_err, trace_json(&tr)))
         }
     })
     .await;
 
-    let out = match res {
-        Ok(Ok((kb, side, tr))) => Json(json!({
+    match res {
+        Ok(Ok((kb, side, side_err, tr))) => Json(json!({
             "ok": true,
             "light": light_json(kb),
             "sideLight": side.map(light_json),
+            "sideError": side_err,
             "kbModes": KB_LIGHT_MODES,
             "sideModes": SIDE_LIGHT_MODES,
             "trace": tr,
         })),
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 fn build_light_cfg(req: &SetLightReq, max_mode: u8, default_dir: u8) -> Result<LightConfig, String> {
@@ -373,45 +548,55 @@ fn build_light_cfg(req: &SetLightReq, max_mode: u8, default_dir: u8) -> Result<L
 }
 
 async fn set_light(State(state): State<Arc<AppState>>, Json(req): Json<SetLightReq>) -> Json<Value> {
+    let check_bg = req.bg_color.is_some();
     let want = match build_light_cfg(&req, 17, 5) {
         Ok(c) => c,
         Err(e) => return Json(json!({"ok": false, "error": e})),
     };
-    if !state.try_start_op("setting keyboard light").await {
-        return busy_json(&state.op.lock().await);
-    }
+    let Some(op_guard) = state.try_start_op("setting keyboard light") else {
+        return busy_json(&state);
+    };
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
             let back = lighting::set_kb_light(dev, want, &mut tr)?;
-            let verified = back.mode == want.mode
-                && back.brightness == want.brightness
-                && back.speed == want.speed
-                && (back.r, back.g, back.b) == (want.r, want.g, want.b)
-                && back.colorful == want.colorful;
-            Ok::<_, anyhow::Error>((back, verified, trace_json(&tr)))
+            let (verified, mismatches) = verify_kb_light(want, back, check_bg);
+            Ok::<_, anyhow::Error>((back, verified, mismatches, trace_json(&tr)))
         }
     })
     .await;
 
-    let out = match res {
-        Ok(Ok((back, verified, tr))) => {
+    match res {
+        Ok(Ok((back, verified, mismatches, tr))) => {
             state
                 .add_log(format!(
-                    "kb light <- mode={} bri={} spd={} verified={verified}",
-                    want.mode, want.brightness, want.speed
+                    "kb light <- mode={} bri={} spd={} verified={verified}{}",
+                    want.mode,
+                    want.brightness,
+                    want.speed,
+                    if mismatches.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" mismatch={}", mismatches.join(","))
+                    }
                 ))
                 .await;
-            Json(json!({"ok": true, "light": light_json(back), "verified": verified, "trace": tr}))
+            Json(json!({
+                "ok": true,
+                "light": light_json(back),
+                "verified": verified,
+                "mismatches": mismatches,
+                "trace": tr,
+            }))
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_side_light(
@@ -422,69 +607,69 @@ async fn set_side_light(
         Ok(c) => c,
         Err(e) => return Json(json!({"ok": false, "error": e})),
     };
-    if !state.try_start_op("setting side light").await {
-        return busy_json(&state.op.lock().await);
-    }
+    let Some(op_guard) = state.try_start_op("setting side light") else {
+        return busy_json(&state);
+    };
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
             let back = lighting::set_side_light(dev, want, &mut tr)?;
-            let verified = back.mode == want.mode
-                && back.brightness == want.brightness
-                && back.speed == want.speed;
-            Ok::<_, anyhow::Error>((back, verified, trace_json(&tr)))
+            let (verified, mismatches) = verify_side_light(want, back);
+            Ok::<_, anyhow::Error>((back, verified, mismatches, trace_json(&tr)))
         }
     })
     .await;
 
-    let out = match res {
-        Ok(Ok((back, verified, tr))) => {
+    match res {
+        Ok(Ok((back, verified, mismatches, tr))) => {
             state
                 .add_log(format!(
-                    "side light <- mode={} bri={} spd={} verified={verified}",
-                    want.mode, want.brightness, want.speed
+                    "side light <- mode={} bri={} spd={} verified={verified}{}",
+                    want.mode,
+                    want.brightness,
+                    want.speed,
+                    if mismatches.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" mismatch={}", mismatches.join(","))
+                    }
                 ))
                 .await;
-            Json(json!({"ok": true, "sideLight": light_json(back), "verified": verified, "trace": tr}))
+            Json(json!({
+                "ok": true,
+                "sideLight": light_json(back),
+                "verified": verified,
+                "mismatches": mismatches,
+                "trace": tr,
+            }))
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_custom_light(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CustomLightReq>,
 ) -> Json<Value> {
-    let mut grid = [[[0u8; 3]; MATRIX_COLS]; MATRIX_ROWS];
-    for (k, v) in &req.colors {
-        let mut parts = k.split(',');
-        let (Some(rs), Some(cs)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let (Ok(r), Ok(c)) = (rs.parse::<usize>(), cs.parse::<usize>()) else {
-            continue;
-        };
-        if r >= MATRIX_ROWS || c >= MATRIX_COLS {
-            continue;
-        }
-        match parse_rgb_hex(v) {
-            Ok(rgb) => grid[r][c] = rgb,
-            Err(e) => return Json(json!({"ok": false, "error": e})),
-        }
-    }
-    if !state.try_start_op("uploading custom RGB").await {
-        return busy_json(&state.op.lock().await);
-    }
-    let bri = req.brightness;
+    let (grid, count) = match parse_custom_light_grid(&req.colors) {
+        Ok(res) => res,
+        Err(e) => return Json(json!({"ok": false, "error": e})),
+    };
+    let Some(op_guard) = state.try_start_op("uploading custom RGB") else {
+        return busy_json(&state);
+    };
+    let bri = req.brightness.clamp(1, 5);
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
@@ -494,25 +679,27 @@ async fn set_custom_light(
     })
     .await;
 
-    let out = match res {
+    match res {
         Ok(Ok(tr)) => {
-            state.add_log("custom per-key RGB uploaded (8 pages)".into()).await;
-            Json(json!({"ok": true, "trace": tr}))
+            state
+                .add_log(format!("custom per-key RGB uploaded ({count} key(s), bri={bri}, 8 pages)"))
+                .await;
+            Json(json!({"ok": true, "count": count, "brightness": bri, "trace": tr}))
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn get_sleep(State(state): State<Arc<AppState>>) -> Json<Value> {
-    if !state.try_start_op("reading sleep timers").await {
-        return busy_json(&state.op.lock().await);
-    }
+    let Some(op_guard) = state.try_start_op("reading sleep timers") else {
+        return busy_json(&state);
+    };
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
@@ -521,7 +708,7 @@ async fn get_sleep(State(state): State<Arc<AppState>>) -> Json<Value> {
         }
     })
     .await;
-    let out = match res {
+    match res {
         Ok(Ok((sl, tr))) => Json(json!({
             "ok": true,
             "lightSleepSec": sl.light_sleep_s,
@@ -530,19 +717,22 @@ async fn get_sleep(State(state): State<Arc<AppState>>) -> Json<Value> {
         })),
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_sleep(State(state): State<Arc<AppState>>, Json(req): Json<SetSleepReq>) -> Json<Value> {
-    if !state.try_start_op("setting sleep timers").await {
-        return busy_json(&state.op.lock().await);
+    if let Err(e) = validate_sleep(req.light_sleep_s, req.deep_sleep_s) {
+        return Json(json!({"ok": false, "error": e}));
     }
+    let Some(op_guard) = state.try_start_op("setting sleep timers") else {
+        return busy_json(&state);
+    };
     let (ls, ds) = (req.light_sleep_s, req.deep_sleep_s);
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
@@ -552,31 +742,38 @@ async fn set_sleep(State(state): State<Arc<AppState>>, Json(req): Json<SetSleepR
         }
     })
     .await;
-    let out = match res {
-        Ok(Ok((back, verified, tr))) => Json(json!({
-            "ok": true,
-            "lightSleepSec": back.light_sleep_s,
-            "deepSleepSec": back.deep_sleep_s,
-            "verified": verified,
-            "trace": tr,
-        })),
+    match res {
+        Ok(Ok((back, verified, tr))) => {
+            state
+                .add_log(format!(
+                    "sleep <- light={ls}s deep={ds}s verified={verified}"
+                ))
+                .await;
+            Json(json!({
+                "ok": true,
+                "lightSleepSec": back.light_sleep_s,
+                "deepSleepSec": back.deep_sleep_s,
+                "verified": verified,
+                "trace": tr,
+            }))
+        }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_win_lock(
     State(state): State<Arc<AppState>>,
     Json(req): Json<WinLockReq>,
 ) -> Json<Value> {
-    if !state.try_start_op("setting Win lock").await {
-        return busy_json(&state.op.lock().await);
-    }
+    let Some(op_guard) = state.try_start_op("setting Win lock") else {
+        return busy_json(&state);
+    };
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
@@ -585,16 +782,19 @@ async fn set_win_lock(
         }
     })
     .await;
-    let out = match res {
+    match res {
         Ok(Ok(tr)) => {
-            state.add_log(format!("win-lock <- win={}", req.lock_win)).await;
+            state
+                .add_log(format!(
+                    "win-lock <- win={} alt_tab={} alt_f4={}",
+                    req.lock_win, req.lock_alt_tab, req.lock_alt_f4
+                ))
+                .await;
             Json(json!({"ok": true, "trace": tr}))
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn factory_reset(
@@ -604,12 +804,14 @@ async fn factory_reset(
     if !req.confirm {
         return Json(json!({"ok": false, "error": "confirm: true required for factory reset"}));
     }
-    if !state.try_start_op("factory resetting keyboard").await {
-        return busy_json(&state.op.lock().await);
-    }
+    let Some(op_guard) = state.try_start_op("factory resetting keyboard") else {
+        return busy_json(&state);
+    };
     let res = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
@@ -618,16 +820,14 @@ async fn factory_reset(
         }
     })
     .await;
-    let out = match res {
+    match res {
         Ok(Ok(tr)) => {
             state.add_log("factory reset sent (0x14 01 01)".into()).await;
             Json(json!({"ok": true, "trace": tr}))
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn layout() -> Json<Value> {
@@ -680,7 +880,7 @@ async fn status(State(state): State<Arc<AppState>>) -> Json<Value> {
     let connected = state.device.lock().await.is_some();
     let path = state.path.lock().await.clone();
     let info = state.device_info.lock().await.clone();
-    let op = state.op.lock().await.clone();
+    let op = state.current_op();
     let log = state.log.lock().await;
     Json(json!({
         "ok": true,
@@ -736,15 +936,18 @@ async fn devices() -> Json<Value> {
 }
 
 async fn connect(State(state): State<Arc<AppState>>) -> Json<Value> {
-    if !state.try_start_op("connecting").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
-    let result = tokio::task::spawn_blocking(|| {
-        let path = find_config_device()?;
-        let dev = OpenDevice::open_path(&path)?;
-        dev.set_nonblocking(false)?;
-        Ok::<_, anyhow::Error>((path, dev))
+    let Some(op_guard) = state.try_start_op("connecting") else {
+        return busy_json(&state);
+    };
+    let result = tokio::task::spawn_blocking({
+        let _op_guard = Arc::clone(&op_guard);
+        move || {
+            let _keep_busy = _op_guard;
+            let path = find_config_device()?;
+            let dev = OpenDevice::open_path(&path)?;
+            dev.set_nonblocking(false)?;
+            Ok::<_, anyhow::Error>((path, dev))
+        }
     })
     .await;
 
@@ -755,26 +958,24 @@ async fn connect(State(state): State<Arc<AppState>>) -> Json<Value> {
             *state.device_info.lock().await = None;
             state.session_ready.store(false, Ordering::SeqCst);
             state.add_log(format!("connected: {path}")).await;
-            state.end_op().await;
             Json(json!({"ok": true, "path": path}))
         }
         Ok(Err(e)) => {
             state.add_log(format!("connect failed: {e:#}")).await;
-            state.end_op().await;
             Json(json!({
                 "ok": false,
                 "error": format!("{e:#}"),
                 "hint": "Close E-YOOSO first — this driver needs exclusive access to the config interface."
             }))
         }
-        Err(e) => {
-            state.end_op().await;
-            Json(json!({"ok": false, "error": format!("task: {e}")}))
-        }
+        Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
     }
 }
 
 async fn disconnect(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let Some(_op_guard) = state.try_start_op("disconnecting") else {
+        return busy_json(&state);
+    };
     *state.device.lock().await = None;
     *state.path.lock().await = None;
     *state.device_info.lock().await = None;
@@ -784,13 +985,14 @@ async fn disconnect(State(state): State<Arc<AppState>>) -> Json<Value> {
 }
 
 async fn init_session(State(state): State<Arc<AppState>>) -> Json<Value> {
-    if !state.try_start_op("initializing session").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("initializing session") else {
+        return busy_json(&state);
+    };
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             let mut tr = Trace::default();
@@ -800,7 +1002,7 @@ async fn init_session(State(state): State<Arc<AppState>>) -> Json<Value> {
     })
     .await;
 
-    let out = match result {
+    match result {
         Ok(Ok((info, tr))) => {
             let ij = info_json(Some(&info));
             *state.device_info.lock().await = Some(info);
@@ -813,19 +1015,18 @@ async fn init_session(State(state): State<Arc<AppState>>) -> Json<Value> {
             Json(json!({"ok": false, "error": format!("{e:#}")}))
         }
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn calibrated(State(state): State<Arc<AppState>>) -> Json<Value> {
-    if !state.try_start_op("querying calibration").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("querying calibration") else {
+        return busy_json(&state);
+    };
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             if !state.session_ready.load(Ordering::SeqCst) {
@@ -841,7 +1042,7 @@ async fn calibrated(State(state): State<Arc<AppState>>) -> Json<Value> {
         }
     })
     .await;
-    let out = match result {
+    match result {
         Ok(Ok((st, cells, tr))) => {
             let status_text = match st {
                 0 => "calibration successful",
@@ -859,9 +1060,7 @@ async fn calibrated(State(state): State<Arc<AppState>>) -> Json<Value> {
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn read_keys(
@@ -870,7 +1069,10 @@ async fn read_keys(
 ) -> Json<Value> {
     let targets: Vec<(u8, u8)> = if req.all {
         KEYS_7153_AUSXHERGB.iter().map(|k| (k.row, k.col)).collect()
-    } else if let Some(cells) = req.cells {
+    } else if let Some(cells) = req.cells.filter(|c| !c.is_empty()) {
+        if cells.len() > MAX_BATCH_CELLS {
+            return Json(json!({"ok": false, "error": format!("too many cells requested ({}, max {MAX_BATCH_CELLS})", cells.len())}));
+        }
         let mut v = Vec::with_capacity(cells.len());
         for c in cells {
             if let Err(e) = valid_cell(c.row, c.col) {
@@ -879,7 +1081,10 @@ async fn read_keys(
             v.push((c.row, c.col));
         }
         v
-    } else if let Some(keys) = req.keys {
+    } else if let Some(keys) = req.keys.filter(|k| !k.is_empty()) {
+        if keys.len() > MAX_BATCH_CELLS {
+            return Json(json!({"ok": false, "error": format!("too many keys requested ({}, max {MAX_BATCH_CELLS})", keys.len())}));
+        }
         let mut v = Vec::with_capacity(keys.len());
         for id in keys {
             let Some(def) = find_key_by_id(id) else {
@@ -895,14 +1100,15 @@ async fn read_keys(
     if targets.is_empty() {
         return Json(json!({"ok": false, "error": "no keys requested"}));
     }
-    if !state.try_start_op("reading keys").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("reading keys") else {
+        return busy_json(&state);
+    };
     let n = targets.len();
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             if !state.session_ready.load(Ordering::SeqCst) {
@@ -925,7 +1131,7 @@ async fn read_keys(
     })
     .await;
 
-    let out = match result {
+    match result {
         Ok(Ok((keys, errors, tr))) => {
             state
                 .add_log(format!("read {n} keys, {errors} error(s)"))
@@ -937,9 +1143,7 @@ async fn read_keys(
             Json(json!({"ok": false, "error": format!("{e:#}")}))
         }
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_key(State(state): State<Arc<AppState>>, Json(req): Json<SetKeyReq>) -> Json<Value> {
@@ -977,14 +1181,15 @@ async fn set_key(State(state): State<Arc<AppState>>, Json(req): Json<SetKeyReq>)
         None => None,
     };
 
-    if !state.try_start_op("writing key").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("writing key") else {
+        return busy_json(&state);
+    };
     let req_rt = req.rapid_trigger;
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             if !state.session_ready.load(Ordering::SeqCst) {
@@ -992,14 +1197,9 @@ async fn set_key(State(state): State<Arc<AppState>>, Json(req): Json<SetKeyReq>)
             }
             let mut tr = Trace::default();
             let cur = session::read_cell(dev, row, col, &mut tr)?;
-            let rapid = req_rt.unwrap_or_else(|| cur.rapid_trigger());
-            let (qp, qr) = if rapid {
-                let p = qt_press_opt.unwrap_or(cur.qt_press_x10);
-                let r = qt_release_opt.unwrap_or(if qt_press_opt.is_some() { p } else { cur.qt_release_x10 });
-                (p, r)
-            } else {
-                (0, 0)
-            };
+            let (rapid, qp, qr) =
+                resolve_rt_fields(cur, req_rt, qt_press_opt, qt_release_opt)
+                    .map_err(anyhow::Error::msg)?;
             let want = KeyRecord::new(trigger, reset, rapid, qp, qr);
             session::set_cell(dev, row, col, want, &mut tr)?;
 
@@ -1020,7 +1220,7 @@ async fn set_key(State(state): State<Arc<AppState>>, Json(req): Json<SetKeyReq>)
     })
     .await;
 
-    let out = match result {
+    match result {
         Ok(Ok((v, tr))) => {
             let ok = v.get("verified").and_then(|b| b.as_bool()).unwrap_or(false);
             let label = find_key_by_rc(row, col).map(|k| k.label).unwrap_or("?");
@@ -1038,14 +1238,15 @@ async fn set_key(State(state): State<Arc<AppState>>, Json(req): Json<SetKeyReq>)
             Json(json!({"ok": false, "error": format!("{e:#}")}))
         }
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_keys(State(state): State<Arc<AppState>>, Json(req): Json<SetKeysReq>) -> Json<Value> {
     if req.cells.is_empty() {
         return Json(json!({"ok": false, "error": "no cells requested"}));
+    }
+    if req.cells.len() > MAX_BATCH_CELLS {
+        return Json(json!({"ok": false, "error": format!("too many cells requested ({}, max {MAX_BATCH_CELLS})", req.cells.len())}));
     }
     let mut cells = Vec::with_capacity(req.cells.len());
     for c in &req.cells {
@@ -1088,13 +1289,14 @@ async fn set_keys(State(state): State<Arc<AppState>>, Json(req): Json<SetKeysReq
     };
     let want = KeyRecord::new(trigger, reset, rapid, qp, qr);
 
-    if !state.try_start_op("batch writing keys").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("batch writing keys") else {
+        return busy_json(&state);
+    };
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             if !state.session_ready.load(Ordering::SeqCst) {
@@ -1123,7 +1325,7 @@ async fn set_keys(State(state): State<Arc<AppState>>, Json(req): Json<SetKeysReq
     })
     .await;
 
-    let out = match result {
+    match result {
         Ok(Ok((results, verified_count, tr))) => {
             state
                 .add_log(format!(
@@ -1144,23 +1346,22 @@ async fn set_keys(State(state): State<Arc<AppState>>, Json(req): Json<SetKeysReq
             Json(json!({"ok": false, "error": format!("{e:#}")}))
         }
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_rate(State(state): State<Arc<AppState>>, Json(req): Json<ScalarValReq>) -> Json<Value> {
     if !matches!(req.value, 1 | 2 | 4 | 8) {
         return Json(json!({"ok": false, "error": "rate value must be 1, 2, 4, or 8"}));
     }
-    if !state.try_start_op("setting polling rate").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("setting polling rate") else {
+        return busy_json(&state);
+    };
     let val = req.value;
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             if !state.session_ready.load(Ordering::SeqCst) {
@@ -1172,7 +1373,7 @@ async fn set_rate(State(state): State<Arc<AppState>>, Json(req): Json<ScalarValR
         }
     })
     .await;
-    let out = match result {
+    match result {
         Ok(Ok((back, tr))) => {
             if let Some(info) = state.device_info.lock().await.as_mut() {
                 info.rate = Some(back);
@@ -1182,23 +1383,22 @@ async fn set_rate(State(state): State<Arc<AppState>>, Json(req): Json<ScalarValR
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn set_speed(State(state): State<Arc<AppState>>, Json(req): Json<ScalarValReq>) -> Json<Value> {
     if req.value > 10 {
         return Json(json!({"ok": false, "error": "speed value must be 0..=10"}));
     }
-    if !state.try_start_op("setting scan speed").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("setting scan speed") else {
+        return busy_json(&state);
+    };
     let val = req.value;
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             if !state.session_ready.load(Ordering::SeqCst) {
@@ -1210,7 +1410,7 @@ async fn set_speed(State(state): State<Arc<AppState>>, Json(req): Json<ScalarVal
         }
     })
     .await;
-    let out = match result {
+    match result {
         Ok(Ok((back, tr))) => {
             if let Some(info) = state.device_info.lock().await.as_mut() {
                 info.speed = Some(back);
@@ -1220,19 +1420,18 @@ async fn set_speed(State(state): State<Arc<AppState>>, Json(req): Json<ScalarVal
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn cal_reset(State(state): State<Arc<AppState>>) -> Json<Value> {
-    if !state.try_start_op("resetting calibration").await {
-        let op = state.op.lock().await.clone();
-        return busy_json(&op);
-    }
+    let Some(op_guard) = state.try_start_op("resetting calibration") else {
+        return busy_json(&state);
+    };
     let result = tokio::task::spawn_blocking({
         let state = state.clone();
+        let _op_guard = Arc::clone(&op_guard);
         move || {
+            let _keep_busy = _op_guard;
             let guard = state.device.blocking_lock();
             let dev = guard.as_ref().ok_or_else(|| anyhow::anyhow!("not connected"))?;
             if !state.session_ready.load(Ordering::SeqCst) {
@@ -1244,16 +1443,14 @@ async fn cal_reset(State(state): State<Arc<AppState>>) -> Json<Value> {
         }
     })
     .await;
-    let out = match result {
+    match result {
         Ok(Ok(tr)) => {
             state.add_log("calibration reset (18 03) sent".into()).await;
             Json(json!({"ok": true, "trace": tr}))
         }
         Ok(Err(e)) => Json(json!({"ok": false, "error": format!("{e:#}")})),
         Err(e) => Json(json!({"ok": false, "error": format!("task: {e}")})),
-    };
-    state.end_op().await;
-    out
+    }
 }
 
 async fn profile_example() -> Json<Value> {
@@ -1266,6 +1463,93 @@ async fn get_log(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({"log": log.clone()}))
 }
 
+fn is_valid_port(port: &str) -> bool {
+    !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|p| p > 0)
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    if let Some(rest) = host.strip_prefix("[::1]") {
+        return rest.is_empty() || rest.strip_prefix(':').is_some_and(is_valid_port);
+    }
+    let (name, port_opt) = match host.rsplit_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (host, None),
+    };
+    let host_ok = name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost");
+    let port_ok = match port_opt {
+        Some(p) => is_valid_port(p),
+        None => true,
+    };
+    host_ok && port_ok
+}
+
+fn is_loopback_origin(origin: &str) -> bool {
+    let Some(host) = origin.strip_prefix("http://") else {
+        return false;
+    };
+    is_loopback_host(host)
+}
+
+async fn security_middleware(req: Request, next: Next) -> Response {
+    let headers = req.headers();
+    let is_api = req.uri().path().starts_with("/api/");
+
+    if let Some(host_val) = headers.get(header::HOST) {
+        let ok = host_val.to_str().ok().is_some_and(is_loopback_host);
+        if !ok {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({"ok": false, "error": "forbidden Host header"})),
+            )
+                .into_response();
+        }
+    }
+
+    if is_api {
+        if let Some(origin_val) = headers.get(header::ORIGIN) {
+            let ok = origin_val.to_str().ok().is_some_and(is_loopback_origin);
+            if !ok {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({"ok": false, "error": "cross-origin API request blocked"})),
+                )
+                    .into_response();
+            }
+        }
+        if let Some(sfs) = headers.get("sec-fetch-site") {
+            let ok = sfs
+                .to_str()
+                .ok()
+                .is_some_and(|v| matches!(v, "same-origin" | "none"));
+            if !ok {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({"ok": false, "error": "cross-site API request blocked"})),
+                )
+                    .into_response();
+            }
+        }
+    }
+
+    let mut resp = next.run(req).await;
+    let rh = resp.headers_mut();
+    rh.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    rh.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    rh.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    if is_api {
+        rh.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    resp
+}
+
 pub fn build_router() -> Router {
     let state = Arc::new(AppState {
         device: Mutex::new(None),
@@ -1273,7 +1557,7 @@ pub fn build_router() -> Router {
         device_info: Mutex::new(None),
         session_ready: AtomicBool::new(false),
         busy: AtomicBool::new(false),
-        op: Mutex::new("idle".into()),
+        op: std::sync::Mutex::new("idle".into()),
         log: Mutex::new(Vec::new()),
     });
 
@@ -1308,9 +1592,195 @@ pub fn build_router() -> Router {
         .route("/api/factory-reset", post(factory_reset))
         .with_state(state)
         .merge(mouse::routes())
+        .layer(middleware::from_fn(security_middleware))
+}
+
+pub async fn serve_listener_with_shutdown<F>(
+    listener: tokio::net::TcpListener,
+    shutdown: F,
+) -> anyhow::Result<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    axum::serve(listener, build_router())
+        .with_graceful_shutdown(shutdown)
+        .await?;
+    Ok(())
 }
 
 pub async fn serve_listener(listener: tokio::net::TcpListener) -> anyhow::Result<()> {
     axum::serve(listener, build_router()).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_rgb_hex_handles_valid_and_rejects_multibyte_or_malformed() {
+        assert_eq!(parse_rgb_hex("#ff00aa").unwrap(), [0xff, 0x00, 0xaa]);
+        assert_eq!(parse_rgb_hex(" 0A1b2C ").unwrap(), [0x0a, 0x1b, 0x2c]);
+        // Non-ASCII strings that previously panicked on &t[0..2] slicing:
+        assert!(parse_rgb_hex("€€").is_err());
+        assert!(parse_rgb_hex("éaéa").is_err());
+        assert!(parse_rgb_hex("ééé").is_err());
+        // Multiple hash prefixes, signed hex, wrong length:
+        assert!(parse_rgb_hex("##ff0000").is_err());
+        assert!(parse_rgb_hex("+10203").is_err());
+        assert!(parse_rgb_hex("#12345").is_err());
+        assert!(parse_rgb_hex("#zzzzzz").is_err());
+    }
+
+    #[test]
+    fn valid_mm_and_qt_reject_nan_inf_and_oob() {
+        assert_eq!(valid_mm(0.1, "trigger").unwrap(), 1);
+        assert_eq!(valid_mm(4.0, "trigger").unwrap(), 40);
+        assert!(valid_mm(0.0, "trigger").is_err());
+        assert!(valid_mm(4.1, "trigger").is_err());
+        assert!(valid_mm(f32::NAN, "trigger").is_err());
+        assert!(valid_mm(f32::INFINITY, "trigger").is_err());
+        assert!(valid_mm(f32::NEG_INFINITY, "trigger").is_err());
+
+        assert_eq!(valid_qt_mm(0.0, "qt").unwrap(), 0);
+        assert_eq!(valid_qt_mm(4.0, "qt").unwrap(), 40);
+        assert!(valid_qt_mm(-0.1, "qt").is_err());
+        assert!(valid_qt_mm(f32::NAN, "qt").is_err());
+        assert!(valid_qt_mm(f32::INFINITY, "qt").is_err());
+    }
+
+    #[test]
+    fn resolve_target_cell_rejects_partial_rc() {
+        assert_eq!(resolve_target_cell(Some(2), Some(2), None).unwrap(), (2, 2));
+        assert!(resolve_target_cell(Some(2), None, Some(1)).is_err());
+        assert!(resolve_target_cell(None, Some(2), Some(1)).is_err());
+        assert!(resolve_target_cell(None, None, None).is_err());
+        assert!(resolve_target_cell(None, None, Some(0)).is_err());
+    }
+
+    #[test]
+    fn resolve_rt_fields_preserves_and_defaults_accurately() {
+        let rt_sep_cur = KeyRecord::new(2, 2, true, 2, 4);
+        assert_eq!(resolve_rt_fields(rt_sep_cur, None, None, None).unwrap(), (true, 2, 4));
+        // Preserves separate qt_release when only qt_press changes on an existing 0x0d key.
+        assert_eq!(resolve_rt_fields(rt_sep_cur, Some(true), Some(3), None).unwrap(), (true, 3, 4));
+        assert_eq!(resolve_rt_fields(rt_sep_cur, Some(true), None, Some(5)).unwrap(), (true, 2, 5));
+        assert_eq!(resolve_rt_fields(rt_sep_cur, Some(false), Some(0), Some(0)).unwrap(), (false, 0, 0));
+        assert!(resolve_rt_fields(rt_sep_cur, Some(false), Some(3), None).is_err());
+
+        // Linked 0x0c key stays linked when only qt_press changes.
+        let rt_linked_cur = KeyRecord::new(2, 2, true, 2, 2);
+        assert_eq!(resolve_rt_fields(rt_linked_cur, Some(true), Some(3), None).unwrap(), (true, 3, 3));
+
+        let normal_cur = KeyRecord::normal(20, 20);
+        assert_eq!(resolve_rt_fields(normal_cur, None, None, None).unwrap(), (false, 0, 0));
+        assert!(resolve_rt_fields(normal_cur, None, Some(2), None).is_err());
+        assert_eq!(resolve_rt_fields(normal_cur, Some(true), None, None).unwrap(), (true, 1, 1));
+        assert_eq!(resolve_rt_fields(normal_cur, Some(true), Some(0), None).unwrap(), (true, 0, 0));
+
+        let rt_zero_cur = KeyRecord::new(20, 20, true, 0, 0);
+        assert_eq!(resolve_rt_fields(rt_zero_cur, None, None, None).unwrap(), (true, 0, 0));
+    }
+
+    #[test]
+    fn build_light_cfg_and_verify_helpers() {
+        let req = SetLightReq {
+            mode: 0,
+            brightness: 9,
+            speed: 0,
+            color: "#112233".into(),
+            bg_color: Some("#445566".into()),
+            dir_opt: None,
+            colorful: Some(true),
+            extra: None,
+        };
+        let cfg = build_light_cfg(&req, 17, 5).unwrap();
+        assert_eq!(cfg.brightness, 5);
+        assert_eq!(cfg.speed, 1);
+        assert_eq!(cfg.colorful, 0);
+        assert_eq!(cfg.dir_opt, 5);
+        assert_eq!((cfg.bg_r, cfg.bg_g, cfg.bg_b), (0x44, 0x55, 0x66));
+        assert!(verify_kb_light(cfg, cfg, true).0);
+
+        let mut bad_bg = cfg;
+        bad_bg.bg_r = 0;
+        assert!(!verify_kb_light(cfg, bad_bg, true).0);
+        assert!(verify_kb_light(cfg, bad_bg, false).0);
+
+        let bad_mode = SetLightReq { mode: 18, ..req };
+        assert!(build_light_cfg(&bad_mode, 17, 5).is_err());
+
+        let side_close = LightConfig {
+            mode: 5,
+            brightness: 3,
+            speed: 2,
+            colorful: 1,
+            r: 255,
+            ..Default::default()
+        };
+        let mut side_back = side_close;
+        side_back.r = 0;
+        side_back.colorful = 0;
+        assert!(verify_side_light(side_close, side_back).0);
+    }
+
+    #[test]
+    fn parse_custom_light_grid_validates_keys_and_bounds() {
+        let mut ok_map = HashMap::new();
+        ok_map.insert("2, 2".into(), "#ff0000".into());
+        let (grid, count) = parse_custom_light_grid(&ok_map).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(grid[2][2], [255, 0, 0]);
+
+        for bad_key in ["2,2,3", "abc,1", "6,0", "0,22", "2"] {
+            let mut m = HashMap::new();
+            m.insert(bad_key.into(), "#ffffff".into());
+            assert!(parse_custom_light_grid(&m).is_err(), "expected error for {bad_key:?}");
+        }
+
+        let mut bad_hex = HashMap::new();
+        bad_hex.insert("1,1".into(), "€€".into());
+        assert!(parse_custom_light_grid(&bad_hex).is_err());
+    }
+
+    #[test]
+    fn validate_sleep_rejects_zero_tiny_inverted_and_huge() {
+        assert!(validate_sleep(60, 1800).is_ok());
+        assert!(validate_sleep(1800, 1800).is_ok());
+        assert!(validate_sleep(0, 1800).is_err());
+        assert!(validate_sleep(60, 0).is_err());
+        assert!(validate_sleep(5, 60).is_err());
+        assert!(validate_sleep(60, 30).is_err());
+        assert!(validate_sleep(600, 300).is_err());
+        assert!(validate_sleep(4000, 5000).is_err());
+        assert!(validate_sleep(60, 7201).is_err());
+    }
+
+    #[test]
+    fn loopback_host_and_origin_block_bypasses() {
+        for h in ["127.0.0.1", "127.0.0.1:3030", "localhost:3031", "LOCALHOST", "[::1]", "[::1]:3035"] {
+            assert!(is_loopback_host(h), "expected allowed host {h:?}");
+        }
+        for h in [
+            "",
+            "evil.com",
+            "127.0.0.1.evil.com",
+            "localhost:3030@evil.com",
+            "127.0.0.1:0",
+            "127.0.0.1:99999",
+            "127.0.0.1:3030/path",
+            "[::1]:0",
+            "[::1].evil.com",
+        ] {
+            assert!(!is_loopback_host(h), "expected blocked host {h:?}");
+        }
+
+        assert!(is_loopback_origin("http://127.0.0.1:3031"));
+        assert!(is_loopback_origin("http://localhost:3030"));
+        assert!(is_loopback_origin("http://[::1]:3031"));
+        assert!(!is_loopback_origin("https://127.0.0.1:3031"));
+        assert!(!is_loopback_origin("http://evil.com"));
+        assert!(!is_loopback_origin("null"));
+        assert!(!is_loopback_origin("http://127.0.0.1:3031/"));
+    }
 }

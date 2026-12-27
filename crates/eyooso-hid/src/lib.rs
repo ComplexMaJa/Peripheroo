@@ -70,13 +70,19 @@ pub fn list_matching(pairs: &[(u16, u16, &str)]) -> Result<Vec<DeviceInfo>> {
     Ok(out)
 }
 
-/// Auto-discover the vendor config interface (MI_02, usage page 0xFF1B).
-/// Returns the device path or an error explaining what was found.
+/// Auto-discover the vendor config interface (preferring usage page 0xFF1B,
+/// falling back to MI_02). Returns the device path or an error explaining what
+/// was found.
 pub fn find_config_device() -> Result<String> {
     let devs = list_supported()?;
+    find_config_device_in(&devs)
+}
+
+fn find_config_device_in(devs: &[DeviceInfo]) -> Result<String> {
     let cfg = devs
         .iter()
-        .find(|d| d.usage_page == 0xFF1B || d.interface == 2);
+        .find(|d| d.usage_page == 0xFF1B)
+        .or_else(|| devs.iter().find(|d| d.interface == 2));
     match cfg {
         Some(d) => Ok(d.path.clone()),
         None => {
@@ -93,6 +99,15 @@ pub fn find_config_device() -> Result<String> {
             )
         }
     }
+}
+
+fn alloc_feature_buf(report_id: u8, len: usize) -> Result<Vec<u8>> {
+    if len == 0 {
+        anyhow::bail!("get_feature_report: length must be > 0 (id=0x{report_id:02X})");
+    }
+    let mut buf = vec![0u8; len];
+    buf[0] = report_id;
+    Ok(buf)
 }
 
 pub struct OpenDevice {
@@ -120,29 +135,32 @@ impl OpenDevice {
 
     /// Equivalent of HidD_SetFeature (witmodSdk HidWriteBuff path).
     pub fn send_feature_report(&self, data: &[u8]) -> Result<()> {
+        if data.is_empty() {
+            anyhow::bail!("send_feature_report: empty buffer");
+        }
+        let id = data[0];
+        let len = data.len();
         self.dev
             .send_feature_report(data)
-            .context("send_feature_report")?;
+            .with_context(|| format!("send_feature_report id=0x{id:02X} len={len}"))?;
         Ok(())
     }
 
     /// Equivalent of HidD_GetFeature (witmodSdk HidReadBuff path).
     /// Returns Err on failure; use `try_get_feature` for sweeps.
     pub fn get_feature_report(&self, report_id: u8, len: usize) -> Result<Vec<u8>> {
-        let mut buf = vec![0u8; len];
-        buf[0] = report_id;
+        let mut buf = alloc_feature_buf(report_id, len)?;
         let n = self
             .dev
             .get_feature_report(&mut buf)
-            .context("get_feature_report")?;
+            .with_context(|| format!("get_feature_report id=0x{report_id:02X} len={len}"))?;
         buf.truncate(n);
         Ok(buf)
     }
 
-    /// Non-failing variant for read-only sweeps: Ok(None) on error/empty.
+    /// Non-failing variant for read-only sweeps: None on error/empty/len==0.
     pub fn try_get_feature(&self, report_id: u8, len: usize) -> Option<Vec<u8>> {
-        let mut buf = vec![0u8; len];
-        buf[0] = report_id;
+        let mut buf = alloc_feature_buf(report_id, len).ok()?;
         match self.dev.get_feature_report(&mut buf) {
             Ok(0) | Err(_) => None,
             Ok(n) => {
@@ -153,15 +171,28 @@ impl OpenDevice {
     }
 
     pub fn write_output_report(&self, data: &[u8]) -> Result<usize> {
-        Ok(self.dev.write(data).context("write")?)
+        if data.is_empty() {
+            anyhow::bail!("write_output_report: empty buffer");
+        }
+        let id = data[0];
+        let len = data.len();
+        self.dev
+            .write(data)
+            .with_context(|| format!("write id=0x{id:02X} len={len}"))
     }
 
     pub fn read_input_report(&self, buf: &mut [u8]) -> Result<usize> {
-        Ok(self.dev.read(buf).context("read")?)
+        if buf.is_empty() {
+            anyhow::bail!("read_input_report: empty buffer");
+        }
+        self.dev.read(buf).context("read")
     }
 
     pub fn read_timeout(&self, buf: &mut [u8], ms: i32) -> Result<usize> {
-        Ok(self.dev.read_timeout(buf, ms).context("read_timeout")?)
+        if buf.is_empty() {
+            anyhow::bail!("read_timeout: empty buffer");
+        }
+        self.dev.read_timeout(buf, ms).context("read_timeout")
     }
 
     pub fn device_info(&self) -> Result<(Option<String>, Option<String>, Option<String>)> {
@@ -170,5 +201,55 @@ impl OpenDevice {
             self.dev.get_product_string().context("product")?,
             self.dev.get_serial_number_string().context("serial")?,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_dev(path: &str, interface: i32, usage_page: u16, usage: u16) -> DeviceInfo {
+        DeviceInfo {
+            vid: 0x0416,
+            pid: 0x7372,
+            path: path.to_string(),
+            manufacturer: None,
+            product: None,
+            serial: None,
+            release: 0,
+            interface,
+            usage_page,
+            usage,
+        }
+    }
+
+    #[test]
+    fn alloc_feature_buf_rejects_zero_and_sets_report_id() {
+        assert!(alloc_feature_buf(0x09, 0).is_err());
+        let b = alloc_feature_buf(0x09, 520).unwrap();
+        assert_eq!(b.len(), 520);
+        assert_eq!(b[0], 0x09);
+        assert!(b[1..].iter().all(|&x| x == 0));
+    }
+
+    #[test]
+    fn find_config_device_in_prefers_ff1b_then_if2() {
+        let err_empty = find_config_device_in(&[]).unwrap_err();
+        assert!(format!("{err_empty:#}").contains("no E-YOOSO"));
+
+        let devs = vec![
+            mk_dev("if2-other", 2, 0x0001, 0x0006),
+            mk_dev("if3-ff1b", 3, 0xFF1B, 0x0091),
+        ];
+        assert_eq!(find_config_device_in(&devs).unwrap(), "if3-ff1b");
+
+        let fallback = vec![
+            mk_dev("if0-kbd", 0, 0x0001, 0x0006),
+            mk_dev("if2-fb", 2, 0xFF00, 0x0001),
+        ];
+        assert_eq!(find_config_device_in(&fallback).unwrap(), "if2-fb");
+
+        let none = vec![mk_dev("if0-kbd", 0, 0x0001, 0x0006)];
+        assert!(format!("{:#}", find_config_device_in(&none).unwrap_err()).contains("FF1B"));
     }
 }
