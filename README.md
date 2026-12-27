@@ -1,3 +1,6 @@
+<img width="1672" height="941" alt="image" src="https://github.com/user-attachments/assets/2cd10bbe-6d4e-4d7d-b82e-fdc2d29e1e57" />
+
+
 # Peripheroo
 
 Unified Rust driver, native desktop app, and local web console for:
